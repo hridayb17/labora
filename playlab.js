@@ -1,0 +1,870 @@
+// Labora Play Lab — 7 drag-and-drop bench games (client-side only, no Lab AI).
+// Uses Labora.makeDraggable / Labora.dropZone (HTML5 drag) + Pointer Events
+// touch drag + tap-to-place button fallbacks. Scoring 0-100, +15 XP on completion.
+(function () {
+  "use strict";
+  var L = window.Labora;
+  var selected = null; // tap-to-place: {data, el}
+
+  // ---------- shared helpers ----------
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function el(html) { return L.el(html); }
+  function btn(label, fn, cls) {
+    var b = el('<button type="button" class="btn ' + (cls || "") + '">' + label + "</button>");
+    b.addEventListener("click", fn);
+    return b;
+  }
+  function note(text) { var p = el('<p class="muted">' + text + "</p>"); return p; }
+
+  // Pointer Events touch drag: drag a floating clone; on release, drop onto
+  // whatever dropzone is under the pointer (elementFromPoint).
+  function enableTouchDrag(node, data) {
+    var startX = 0, startY = 0, clone = null, dragging = false;
+    node.addEventListener("pointerdown", function (e) {
+      startX = e.clientX; startY = e.clientY; dragging = false;
+    });
+    node.addEventListener("pointermove", function (e) {
+      if (startX === 0 && startY === 0) return;
+      if (!dragging && Math.hypot(e.clientX - startX, e.clientY - startY) < 8) return;
+      if (!dragging) {
+        dragging = true;
+        clone = node.cloneNode(true);
+        clone.style.cssText = "position:fixed;z-index:9999;pointer-events:none;opacity:0.85;transform:translate(-50%,-50%);margin:0;";
+        document.body.appendChild(clone);
+        node.style.opacity = "0.35";
+      }
+      clone.style.left = e.clientX + "px";
+      clone.style.top = e.clientY + "px";
+    });
+    function end(e) {
+      if (!dragging) { startX = 0; startY = 0; return; }
+      var x = e.clientX, y = e.clientY;
+      if (clone) clone.remove();
+      node.style.opacity = "";
+      startX = 0; startY = 0; dragging = false;
+      var t = document.elementFromPoint(x, y);
+      var z = t && t.closest ? t.closest("[data-zone]") : null;
+      if (z && z._handler) z._handler(data, z);
+    }
+    node.addEventListener("pointerup", end);
+    node.addEventListener("pointercancel", function () {
+      if (clone) clone.remove(); node.style.opacity = ""; startX = 0; startY = 0; dragging = false;
+    });
+  }
+
+  // Draggable bench item. Click/tap selects it for tap-to-place.
+  function makeItem(label, data) {
+    var d = el('<div class="draggable" style="display:inline-block;padding:10px 14px;margin:6px;border:2px solid #888;border-radius:10px;cursor:grab;background:#fff;font-weight:600;user-select:none;touch-action:none;">' + label + "</div>");
+    L.makeDraggable(d, data);
+    enableTouchDrag(d, data);
+    d._onTap = function () {
+      if (selected && selected.el) selected.el.style.outline = "";
+      selected = { data: data, el: d };
+      d.style.outline = "3px solid #2a7fff";
+      L.toast("Selected " + label + " — now tap its target (or use the button).");
+    };
+    return d;
+  }
+  // Drop target. Clicking it drops the tap-selected item, if any.
+  function makeZone(label, onDrop, hint) {
+    var d = el('<div data-zone="1" class="dropzone" style="min-height:64px;padding:12px;margin:6px;border:2px dashed #888;border-radius:10px;background:#f7f7f7;">' + label + "</div>");
+    d._handler = onDrop;
+    L.dropZone(d, function (data) { onDrop(data, d); });
+    d.addEventListener("click", function () {
+      if (selected) {
+        var s = selected; selected = null;
+        if (s.el) s.el.style.outline = "";
+        onDrop(s.data, d);
+      }
+    });
+    if (hint) d.title = hint;
+    return d;
+  }
+  function highlight(node) {
+    if (!node) return;
+    node.style.boxShadow = "0 0 0 4px #ffd23f";
+    setTimeout(function () { node.style.boxShadow = ""; }, 2500);
+  }
+
+  // Stage shell shared by every game.
+  // Returns {stage, stepEl, hintEl, bench, controls, scoreEl}
+  function shell(title, intro) {
+    var stage = $("#game-stage");
+    stage.innerHTML = "";
+    var wrap = el(
+      '<div class="stage-inner">' +
+      "<h2>" + title + "</h2>" +
+      '<p class="muted">' + intro + "</p>" +
+      '<div class="pl-step" style="padding:10px;border-left:4px solid #2a7fff;background:#eef4ff;margin:10px 0;"><strong>Current task: </strong><span class="pl-step-text"></span></div>' +
+      '<div class="pl-hint muted" style="min-height:1.2em;"></div>' +
+      '<div class="pl-bench"></div>' +
+      '<div class="pl-controls" style="margin-top:10px;"></div>' +
+      '<div class="pl-score" style="margin-top:10px;font-weight:700;"></div>' +
+      '<div class="pl-result"></div>' +
+      "</div>"
+    );
+    stage.appendChild(wrap);
+    var api = {
+      wrap: wrap,
+      stepEl: $(".pl-step-text", wrap),
+      hintEl: $(".pl-hint", wrap),
+      bench: $(".pl-bench", wrap),
+      controls: $(".pl-controls", wrap),
+      scoreEl: $(".pl-score", wrap),
+      resultEl: $(".pl-result", wrap),
+      finished: false,
+      setStep: function (t, h) { api.stepEl.textContent = t; api._hint = h || ""; },
+      showHint: function () { api.hintEl.textContent = api._hint ? "Hint: " + api._hint : "No hint for this step."; },
+      showMe: function (fn, msg) { if (fn) fn(); if (msg) { api.hintEl.textContent = "Show me: " + msg; L.toast(msg); } }
+    };
+    var hb = btn("💡 Hint", function () { api.showHint(); });
+    var sb = btn("👀 Show me", function () { if (api._showMe) api._showMe(); });
+    var bb = btn("← Back to games", function () { render(); $("#game-stage").innerHTML = '<p class="muted">Pick a game above to play.</p>'; });
+    api.controls.appendChild(hb); api.controls.appendChild(sb); api.controls.appendChild(bb);
+    api._hintBtn = hb; api._showBtn = sb;
+    return api;
+  }
+  function finish(api, gameTitle, score, summary) {
+    if (api.finished) return;
+    api.finished = true;
+    score = Math.max(0, Math.min(100, Math.round(score)));
+    api.scoreEl.textContent = "Score: " + score + " / 100";
+    var res = el(
+      '<div style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#f0f7ff;">' +
+      "<h3>Finished — " + gameTitle + "</h3><p>" + summary + "</p>" +
+      '<p><strong>Score: ' + score + " / 100</strong></p></div>"
+    );
+    var saveBtn = btn("💾 Save result to Notebook", function () {
+      L.saveNote(gameTitle + " — Play Lab result", summary + "\nScore: " + score + " / 100");
+    }, "primary");
+    var againBtn = btn("↻ Play again", function () { openGame(api._gameId); });
+    res.appendChild(saveBtn); res.appendChild(againBtn);
+    api.resultEl.appendChild(res);
+    L.addXP(15);
+    L.toast("Game complete! +15 XP");
+  }
+
+  // ---------- game catalogue ----------
+  var GAMES = [
+    { id: "titration", icon: "🧪", title: "Titration", desc: "Titrate 0.1 M HCl with 0.1 M NaOH. Stop at the first permanent pale pink — the equivalence point is 25.0 mL." },
+    { id: "pipette", icon: "💉", title: "Micropipette", desc: "Fit a tip, dial in exactly 150 µL, draw from Tube A and dispense into Tube B." },
+    { id: "gel", icon: "🧬", title: "Gel Electrophoresis", desc: "Load three vials, run the gel, stop at the right time and size a band against the ladder." },
+    { id: "spectro", icon: "🔬", title: "Spectrophotometer", desc: "Blank with water first, then read absorbance and work out concentration with Beer–Lambert." },
+    { id: "gram", icon: "🦠", title: "Gram Staining", desc: "Stain a random unknown in the right order, time the decolorizer, and call it Gram-positive or Gram-negative." },
+    { id: "pcr", icon: "🧫", title: "PCR Setup", desc: "Build the reaction against a live checklist, run 30 cycles and read the gel." },
+    { id: "extraction", icon: "🧪", title: "DNA Extraction", desc: "Lyse, bind, wash and elute — then judge your yield and A260/A280 purity." }
+  ];
+
+  function render() {
+    var list = $("#game-list");
+    list.innerHTML = "";
+    GAMES.forEach(function (g) {
+      var c = el(
+        '<div class="card"><h3>' + g.icon + " " + g.title + "</h3><p>" + g.desc + "</p></div>"
+      );
+      c.appendChild(btn("▶ Play", function () { openGame(g.id); }, "primary"));
+      list.appendChild(c);
+    });
+    var st = $("#game-stage");
+    if (st && !st.innerHTML.trim()) st.innerHTML = '<p class="muted">Pick a game above to play.</p>';
+  }
+
+  function openGame(id) {
+    selected = null;
+    var fn = GAMES_IMPL[id];
+    if (fn) fn();
+  }
+
+  // ================= 1. TITRATION =================
+  function titrPH(vMl) { // 25 mL of 0.1 M HCl + v mL of 0.1 M NaOH
+    var nH = 0.1 * 0.025, nOH = 0.1 * (vMl / 1000), V = (25 + vMl) / 1000;
+    if (nOH < nH - 1e-12) return -Math.log10((nH - nOH) / V);
+    if (Math.abs(nOH - nH) < 1e-9) return 7.0;
+    return 14 + Math.log10((nOH - nH) / V);
+  }
+  function gameTitration() {
+    var api = shell("🧪 Titration", "25.0 mL of 0.1 M HCl + phenolphthalein in the flask. Add 0.1 M NaOH from the burette. Model: pH = −log₁₀[H⁺] before the equivalence point, 7.0 at 25.0 mL, basic after. Phenolphthalein turns pink above pH ≈ 8.2.");
+    api._gameId = "titration";
+    var s = { filled: false, flask: false, v: 0, swirled: false, pink: false };
+    var burette = makeZone("🧴 Burette — drop the NaOH bottle here to fill it to 50.0 mL", function (d) {
+      if (d.kind !== "naoh") return L.toast("That is not the NaOH bottle.");
+      if (s.filled) return L.toast("Burette is already full (50.0 mL).");
+      s.filled = true; burette.innerHTML = "🧴 Burette — filled to 50.0 mL NaOH (0.1 M)";
+      api.setStep("Drag the flask under the burette tip.", "The flask goes under the tip so drops land in the acid.");
+      refresh();
+    });
+    var flask = makeZone("⚗️ Flask position — drop the HCl flask here", function (d) {
+      if (d.kind !== "flask") return L.toast("That is not the HCl flask.");
+      if (s.flask) return L.toast("Flask is already in place.");
+      s.flask = true; flask.innerHTML = "⚗️ Flask — 25.0 mL of 0.1 M HCl + phenolphthalein (colourless)";
+      api.setStep("Add NaOH drop by drop. Watch the pH — swirl after each addition.", "Add a drop, then swirl. Near 25 mL, go drop by drop: the pH jumps fast there.");
+      refresh();
+    });
+    var bottle = makeItem("🧴 NaOH bottle (0.1 M)", { kind: "naoh" });
+    var flaskItem = makeItem("⚗️ HCl flask (25.0 mL, 0.1 M)", { kind: "flask" });
+    var readout = el('<div style="font-size:1.1em;margin:10px 0;"></div>');
+    var flaskView = el('<div style="padding:12px;border:2px solid #ccc;border-radius:10px;min-height:52px;">Flask: not placed yet.</div>');
+    api.bench.appendChild(bottle); api.bench.appendChild(flaskItem);
+    api.bench.appendChild(burette); api.bench.appendChild(flask);
+    api.bench.appendChild(readout); api.bench.appendChild(flaskView);
+    var dropBtn = btn("💧 Add one drop (0.05 mL)", function () { addNaOH(0.05); });
+    var streamBtn = btn("🌊 Add a stream (0.5 mL)", function () { addNaOH(0.5); });
+    var swirlBtn = btn("🌀 Swirl flask", function () {
+      if (!s.flask) return L.toast("Place the flask first.");
+      s.swirled = true;
+      s.pink = titrPH(s.v) > 8.2;
+      refresh();
+      L.toast(s.pink ? "The solution stays pale pink after swirling." : "Colourless after swirling — keep adding NaOH.");
+    });
+    var stopBtn = btn("⏹ Stop titration", function () { stopTitration(); }, "primary");
+    api.controls.appendChild(dropBtn); api.controls.appendChild(streamBtn);
+    api.controls.appendChild(swirlBtn); api.controls.appendChild(stopBtn);
+    api._showMe = function () {
+      if (!s.filled) { highlight(bottle); api.hintEl.textContent = "Show me: drag the NaOH bottle onto the burette (or tap the bottle, then tap the burette)."; }
+      else if (!s.flask) { highlight(flaskItem); api.hintEl.textContent = "Show me: drag the HCl flask under the burette tip."; }
+      else { highlight(dropBtn); api.hintEl.textContent = "Show me: add NaOH a drop at a time, swirling after each addition. Stop at the first pink that survives swirling."; }
+    };
+    function addNaOH(dv) {
+      if (!s.filled) return L.toast("Fill the burette first.");
+      if (!s.flask) return L.toast("Place the flask under the tip first.");
+      if (api.finished) return;
+      s.v = Math.min(50, +(s.v + dv).toFixed(2));
+      s.swirled = false; s.pink = false;
+      if (s.v >= 50) L.toast("Burette is empty — you have added all 50.0 mL.");
+      refresh();
+    }
+    function refresh() {
+      var ph = titrPH(s.v);
+      readout.innerHTML = "NaOH added: <strong>" + s.v.toFixed(2) + " mL</strong> &nbsp;·&nbsp; pH: <strong>" + ph.toFixed(2) + "</strong> &nbsp;·&nbsp; Burette remaining: " + (50 - s.v).toFixed(2) + " mL";
+      var col = "#fff";
+      if (s.flask) {
+        if (s.swirled && s.pink) col = "#ffd6e8";
+        else if (s.v > 0 && !s.swirled) col = "#fff3f3";
+      }
+      flaskView.style.background = col;
+      flaskView.textContent = !s.flask ? "Flask: not placed yet." :
+        ("Flask: 25.0 mL HCl + " + s.v.toFixed(2) + " mL NaOH — pH " + ph.toFixed(2) +
+          (s.swirled ? (s.pink ? " — pale pink, permanent after swirling ✓" : " — colourless after swirling") : " — swirl to mix and see the true colour"));
+      if (!s.filled) api.setStep("Fill the burette: drag the NaOH bottle onto the burette.", "The burette holds 50.0 mL of 0.1 M NaOH.");
+      else if (!s.flask) api.setStep("Drag the flask under the burette tip.", "The flask goes under the tip so drops land in the acid.");
+      else api.setStep("Add NaOH, swirl, and stop at the first permanent pale pink.", "Near 25.0 mL the pH jumps — go drop by drop.");
+    }
+    function stopTitration() {
+      if (!s.filled || !s.flask) return L.toast("Set up first: fill the burette and place the flask.");
+      var err = Math.abs(s.v - 25.0);
+      var score;
+      if (err <= 0.1) score = 100;
+      else if (err <= 0.5) score = 90;
+      else if (err <= 1.0) score = 80;
+      else if (err <= 2.0) score = 60;
+      else if (err <= 5.0) score = 40;
+      else score = 20;
+      if (!s.pink && s.v < 25.0) score = Math.min(score, 50);
+      var summary = "You stopped at " + s.v.toFixed(2) + " mL NaOH (pH " + titrPH(s.v).toFixed(2) + "). " +
+        "The equivalence point is 25.0 mL, where moles of NaOH equal moles of HCl (0.1 M × 25.0 mL = 2.50 mmol each) and pH = 7.0. " +
+        (err <= 0.5 ? "Excellent endpoint control — the pink appeared right at the equivalence point." :
+          err <= 2.0 ? "Close, but you overshot/undershot the endpoint — near 25 mL, add one drop at a time and swirl." :
+            "Well past/short of the endpoint — the pH changes very steeply near 25.0 mL, so single drops matter there.");
+      finish(api, "Titration", score, summary);
+    }
+    api.setStep("Fill the burette: drag the NaOH bottle onto the burette.", "The burette holds 50.0 mL of 0.1 M NaOH.");
+    refresh();
+  }
+
+  // ================= 2. MICROPIPETTE =================
+  function gamePipette() {
+    var api = shell("💉 Micropipette", "Pipette a sample from Tube A into Tube B. The target volume is 150 µL. Model: a P200 micropipette, range 20–200 µL; the dial sets the volume you actually draw.");
+    api._gameId = "pipette";
+    var s = { tip: false, vol: 100, drawn: false, done: false };
+    var pipette = makeZone("🔬 Pipette — drop a tip box item here to fit a tip", function (d) {
+      if (d.kind !== "tip") return L.toast("That is not a pipette tip.");
+      if (s.tip) return L.toast("A tip is already fitted.");
+      s.tip = true; pipette.innerHTML = "🔬 Pipette — tip fitted ✓ (volume " + s.vol + " µL)";
+      api.setStep("Set the volume dial to exactly 150 µL, then draw from Tube A.", "Use the slider or the −/+ buttons. The target is 150 µL.");
+      refresh();
+    });
+    var tubeA = makeZone("🧪 Tube A (sample) — drag the pipette here to draw", function (d) {
+      if (d.kind !== "pipette") return L.toast("Drag the pipette (with its tip) to Tube A.");
+      if (!s.tip) return L.toast("Fit a tip first — never pipette without one.");
+      if (s.drawn) return L.toast("You already drew a sample.");
+      s.drawn = true;
+      api.setStep("Dispense into Tube B.", "Press the plunger — or drag the pipette to Tube B.");
+      refresh();
+    });
+    var tubeB = makeZone("🧪 Tube B (empty) — drag the pipette here to dispense", function (d) {
+      if (d.kind !== "pipette") return L.toast("Drag the pipette to Tube B.");
+      if (!s.drawn) return L.toast("Draw from Tube A first.");
+      finishPipette();
+    });
+    var tipBox = makeItem("📦 Tip box (sterile tips)", { kind: "tip" });
+    var pipetteItem = makeItem("🔬 Pipette (P200)", { kind: "pipette" });
+    var dial = el('<div style="margin:12px 0;"><label>Volume dial: <strong class="vol-val">100 µL</strong></label><br>' +
+      '<input type="range" min="20" max="200" step="1" value="100" class="vol-slider" style="width:260px;max-width:100%;"> ' +
+      '<button type="button" class="btn vol-minus">−10</button> <button type="button" class="btn vol-plus">+10</button></div>');
+    api.bench.appendChild(tipBox); api.bench.appendChild(pipetteItem);
+    api.bench.appendChild(pipette); api.bench.appendChild(tubeA); api.bench.appendChild(tubeB);
+    api.bench.appendChild(dial);
+    var fitBtn = btn("Fit a tip (button)", function () { pipette._handler({ kind: "tip" }, pipette); });
+    var drawBtn = btn("Draw from Tube A (button)", function () { tubeA._handler({ kind: "pipette" }, tubeA); });
+    var dispBtn = btn("Dispense into Tube B (button)", function () { tubeB._handler({ kind: "pipette" }, tubeB); });
+    api.controls.appendChild(fitBtn); api.controls.appendChild(drawBtn); api.controls.appendChild(dispBtn);
+    $(".vol-slider", dial).addEventListener("input", function (e) { s.vol = +e.target.value; refresh(); });
+    $(".vol-minus", dial).addEventListener("click", function () { s.vol = Math.max(20, s.vol - 10); $(".vol-slider", dial).value = s.vol; refresh(); });
+    $(".vol-plus", dial).addEventListener("click", function () { s.vol = Math.min(200, s.vol + 10); $(".vol-slider", dial).value = s.vol; refresh(); });
+    api._showMe = function () {
+      if (!s.tip) { highlight(tipBox); api.hintEl.textContent = "Show me: drag the tip box onto the pipette — or press “Fit a tip”. Always fit a tip first."; }
+      else if (!s.drawn) { highlight(dial); api.hintEl.textContent = "Show me: set the dial to 150 µL, then drag the pipette to Tube A."; }
+      else { highlight(tubeB); api.hintEl.textContent = "Show me: drag the pipette to Tube B to dispense."; }
+    };
+    function refresh() {
+      $(".vol-val", dial).textContent = s.vol + " µL";
+      if (s.tip) pipette.innerHTML = "🔬 Pipette — tip fitted ✓ (volume " + s.vol + " µL)" + (s.drawn ? " — sample drawn (" + s.vol + " µL)" : "");
+    }
+    function finishPipette() {
+      var err = Math.abs(s.vol - 150), score;
+      if (err === 0) score = 100;
+      else if (err <= 5) score = 90;
+      else if (err <= 20) score = 70;
+      else if (err <= 50) score = 50;
+      else score = 30;
+      finish(api, "Micropipette", score,
+        "You transferred " + s.vol + " µL from Tube A to Tube B; the target was 150 µL. " +
+        (err === 0 ? "Exactly on target — the dial was set correctly before drawing." :
+          "Off by " + err + " µL — always check the dial reading against the protocol volume before you draw, and use a P200 (20–200 µL) for a 150 µL transfer."));
+    }
+    api.setStep("Fit a tip: drag the tip box onto the pipette.", "Never pipette without a tip — it contaminates the pipette and the sample.");
+    refresh();
+  }
+
+  // ================= 3. GEL ELECTROPHORESIS =================
+  function gameGel() {
+    var api = shell("🧬 Gel Electrophoresis", "Load the ladder and two samples, run the gel, stop at the right time and size the unknown band. Model: migration distance ≈ a − b·log₁₀(size in bp) — smaller fragments run further.");
+    api._gameId = "gel";
+    var s = { loaded: {}, plugged: false, running: false, t: 0, stopped: false, bandAt: 0 };
+    var LADDER = [100, 250, 500, 1000];
+    // migration (0-100 scale): dist = 95 - 38*log10(bp/100)... calibrate: 100bp->95, 1000bp->19
+    function mig(bp) { return Math.round(95 - 38 * Math.log10(bp / 100)); }
+    var wells = {};
+    var gelView = el('<div style="border:2px solid #555;border-radius:8px;background:#eaf6ff;padding:10px;margin:10px 0;min-height:120px;font-family:monospace;"></div>');
+    var vials = [
+      { kind: "ladder", label: "🧪 DNA ladder (100–1000 bp)" },
+      { kind: "sample", label: "🧪 Sample X (unknown size)" },
+      { kind: "control", label: "🧪 Control (700 bp)" }
+    ];
+    vials.forEach(function (v, i) {
+      var item = makeItem(v.label, { kind: v.kind, well: i });
+      item._well = i;
+      api.bench.appendChild(item);
+    });
+    ["Well 1", "Well 2", "Well 3"].forEach(function (w, i) {
+      var z = makeZone("🕳️ " + w + " — drop a vial here", function (d) {
+        if (s.loaded[i]) return L.toast(w + " is already loaded.");
+        s.loaded[i] = d.kind;
+        z.innerHTML = "🕳️ " + w + " — loaded: " + d.kind;
+        checkLoaded();
+      });
+      wells[i] = z;
+      api.bench.appendChild(z);
+    });
+    api.bench.appendChild(gelView);
+    var plugBtn = btn("🔌 Plug in power", function () {
+      if (Object.keys(s.loaded).length < 3) return L.toast("Load all three wells first.");
+      if (s.plugged) return L.toast("Power is already connected.");
+      s.plugged = true; L.toast("Power connected — 100 V across the gel.");
+      api.setStep("Press Run, watch the bands migrate, and stop when the ladder is well separated.", "DNA is negatively charged, so it runs toward the positive (red) electrode.");
+      drawGel();
+    });
+    var runBtn = btn("▶ Run gel", function () {
+      if (!s.plugged) return L.toast("Plug in the power first.");
+      if (s.stopped) return L.toast("The run is finished — estimate the band size below.");
+      s.running = true; L.toast("Running… bands are migrating.");
+      api.setStep("Stop the run when the smallest ladder band is near the bottom — not off the end.", "If the 100 bp band runs off the gel, that information is lost.");
+      drawGel();
+    });
+    var stopBtn = btn("⏹ Stop run", function () {
+      if (!s.running) return L.toast("Start the run first.");
+      s.running = false; s.stopped = true;
+      api.setStep("Estimate the size of the Sample X band using the ladder.", "Compare its position with the ladder bands: 100, 250, 500 and 1000 bp.");
+      drawGel();
+      showSizeQuestion();
+    });
+    api.controls.appendChild(plugBtn); api.controls.appendChild(runBtn); api.controls.appendChild(stopBtn);
+    api._showMe = function () {
+      if (Object.keys(s.loaded).length < 3) { api.hintEl.textContent = "Show me: drag each vial into a different well (ladder, Sample X, control)."; }
+      else if (!s.plugged) { highlight(plugBtn); api.hintEl.textContent = "Show me: plug in the power, then run the gel."; }
+      else if (!s.stopped) { highlight(runBtn); api.hintEl.textContent = "Show me: press Run, let the bands separate, then press Stop before the smallest band runs off."; }
+    };
+    // Simulated run clock: bands migrate while running (1 s real = ~6 s gel time)
+    var timer = setInterval(function () {
+      if (s.running && !s.stopped) { s.t += 2; if (s.t > 40) { s.t = 40; } drawGel(); }
+    }, 500);
+    function checkLoaded() {
+      if (Object.keys(s.loaded).length === 3) {
+        api.setStep("All wells loaded. Plug in the power.", "Ladder in one well lets you size the other bands.");
+      }
+      drawGel();
+    }
+    function drawGel() {
+      var rows = [];
+      var frac = s.stopped ? 1 : (s.running ? Math.min(1, s.t / 40) : 0);
+      function rowFor(bp, label) {
+        var d = Math.round(mig(bp) * frac);
+        var line = label.padEnd(12, " ") + "|" + "-".repeat(Math.max(0, d)) + "█";
+        return line;
+      }
+      rows.push("Gel (top = wells, bands move down; smaller = further)");
+      if (Object.keys(s.loaded).length === 0) rows.push("(empty — load the vials)");
+      Object.keys(s.loaded).forEach(function (w) {
+        var kind = s.loaded[w];
+        if (kind === "ladder") LADDER.forEach(function (bp) { rows.push(rowFor(bp, bp + " bp")); });
+        else if (kind === "sample") rows.push(rowFor(450, "Sample X ?"));
+        else rows.push(rowFor(700, "Control 700"));
+      });
+      rows.push("Run time: " + s.t + " min" + (s.stopped ? " — STOPPED" : s.running ? " — running…" : ""));
+      gelView.textContent = rows.join("\n");
+    }
+    function showSizeQuestion() {
+      if (api._asked) return; api._asked = true;
+      var q = el('<div style="margin-top:12px;"><p><strong>What size is the Sample X band?</strong> The ladder bands are 100, 250, 500 and 1000 bp. Sample X sits just below the 500 bp ladder band.</p></div>');
+      [300, 450, 700, 1000].forEach(function (bp) {
+        q.appendChild(btn(bp + " bp", function () {
+          clearInterval(timer);
+          var score = bp === 450 ? 100 : bp === 500 ? 80 : bp === 300 ? 50 : 30;
+          var timeNote = s.t >= 25 && s.t <= 40 ? "Good timing — the ladder is well separated and nothing ran off the gel." :
+            s.t < 25 ? "You stopped a little early — the bands were still close together, which makes sizing harder." :
+            "You ran it long — the smallest bands were close to running off the end.";
+          finish(api, "Gel Electrophoresis", score,
+            "Sample X is 450 bp (it migrates just past the 500 bp ladder band; migration distance falls with log₁₀(size), so smaller fragments run further). You answered " + bp + " bp. " + timeNote +
+            " The 700 bp control confirms the run worked.");
+        }));
+      });
+      api.bench.appendChild(q);
+    }
+    api.setStep("Load the three vials into three different wells.", "One well per sample — and always include the ladder so you can size your bands.");
+    drawGel();
+  }
+
+  // ================= 4. SPECTROPHOTOMETER =================
+  function gameSpectro() {
+    var api = shell("🔬 Spectrophotometer", "Measure the concentration of a DNA sample. Model: Beer–Lambert, A = ε·c·l, with ε = 1.0 L·mol⁻¹·cm⁻¹ and path length l = 1 cm. You must blank with water first — blanking with sample zeroes out your real reading.");
+    api._gameId = "spectro";
+    var s = { blanked: false, blankBad: false, sampleIn: false, A: null };
+    var SAMPLE_A = 0.50; // true absorbance of the sample
+    var blankZone = makeZone("💧 Blank position — drop the water cuvette here first", function (d) {
+      if (d.kind === "water") {
+        s.blanked = true; blankZone.innerHTML = "💧 Blanked with water ✓ (A = 0.00)";
+        api.setStep("Now load the sample cuvette and read its absorbance.", "The blank sets the zero — everything is measured relative to water.");
+      } else if (d.kind === "sample") {
+        s.blankBad = true; s.blanked = true;
+        blankZone.innerHTML = "⚠️ Blanked with SAMPLE — error! The instrument now reads the sample as zero.";
+        api.setStep("You blanked with the sample. That was an error — reset and blank with water.", "Blanking with sample subtracts the sample's own absorbance from every later reading.");
+      }
+      refresh();
+    });
+    var sampleZone = makeZone("🧪 Sample position — drop the sample cuvette here", function (d) {
+      if (d.kind !== "sample") return L.toast("That is the water cuvette — it goes in the blank position.");
+      if (!s.blanked) return L.toast("Blank with water first!");
+      s.sampleIn = true;
+      s.A = s.blankBad ? 0.00 : SAMPLE_A;
+      api.setStep("Read the absorbance, then calculate the concentration.", "A = ε·c·l, so c = A ÷ (ε·l).");
+      refresh();
+    });
+    var waterCuv = makeItem("💧 Cuvette — water (blank)", { kind: "water" });
+    var sampleCuv = makeItem("🧪 Cuvette — DNA sample", { kind: "sample" });
+    var readout = el('<div style="font-size:1.1em;margin:10px 0;">Absorbance: — (blank first, then load the sample)</div>');
+    api.bench.appendChild(waterCuv); api.bench.appendChild(sampleCuv);
+    api.bench.appendChild(blankZone); api.bench.appendChild(sampleZone); api.bench.appendChild(readout);
+    var blankBtn = btn("Blank with water (button)", function () { blankZone._handler({ kind: "water" }, blankZone); });
+    var loadBtn = btn("Load sample (button)", function () { sampleZone._handler({ kind: "sample" }, sampleZone); });
+    var readBtn = btn("📖 Read absorbance", function () {
+      if (!s.sampleIn) return L.toast("Load the sample cuvette first.");
+      readout.innerHTML = "Absorbance at 260 nm: <strong>A = " + s.A.toFixed(2) + "</strong>" +
+        (s.blankBad ? " (wrong — you blanked with the sample, so the true 0.50 reads as 0.00)" : "");
+      api.setStep("Calculate c = A ÷ (ε·l) = " + s.A.toFixed(2) + " ÷ (1.0 × 1) and enter it below.", "ε = 1.0 L·mol⁻¹·cm⁻¹, l = 1 cm.");
+      showCalc();
+    });
+    var resetBtn = btn("↺ Reset instrument", function () { gameSpectro(); });
+    api.controls.appendChild(blankBtn); api.controls.appendChild(loadBtn); api.controls.appendChild(readBtn); api.controls.appendChild(resetBtn);
+    api._showMe = function () {
+      if (!s.blanked) { highlight(waterCuv); api.hintEl.textContent = "Show me: drag the water cuvette into the blank position first — never blank with the sample."; }
+      else if (!s.sampleIn) { highlight(sampleCuv); api.hintEl.textContent = "Show me: now load the sample cuvette."; }
+      else { highlight(readBtn); api.hintEl.textContent = "Show me: read the absorbance, then use c = A ÷ (ε·l)."; }
+    };
+    function refresh() {
+      if (s.sampleIn) readout.innerHTML = "Absorbance: press “Read absorbance”.";
+    }
+    function showCalc() {
+      if (api._asked) return; api._asked = true;
+      var q = el('<div style="margin-top:12px;"><label>Concentration c (mol/L): <input type="number" step="0.01" class="conc-in" style="width:100px;padding:6px;"> mol/L</label> ' +
+        '<span class="muted">Working: c = A ÷ (ε·l) = ' + s.A.toFixed(2) + ' ÷ (1.0 × 1 cm)</span></div>');
+      q.appendChild(btn("Check answer", function () {
+        var v = parseFloat($(".conc-in", q).value);
+        if (isNaN(v)) return L.toast("Enter a number first.");
+        if (s.blankBad) {
+          finish(api, "Spectrophotometer", 25,
+            "You blanked with the sample, so the instrument read A = 0.00 and your calculated concentration is 0 — the real sample absorbance is 0.50, giving c = 0.50 ÷ (1.0 × 1) = 0.50 mol/L. Always blank with the solvent (water/buffer), never with the sample.");
+        } else {
+          var err = Math.abs(v - 0.50);
+          var score = err <= 0.01 ? 100 : err <= 0.05 ? 85 : err <= 0.15 ? 60 : 30;
+          finish(api, "Spectrophotometer", score,
+            "Measured A₂₆₀ = 0.50. Working: c = A ÷ (ε·l) = 0.50 ÷ (1.0 L·mol⁻¹·cm⁻¹ × 1 cm) = 0.50 mol/L. You entered " + v + " mol/L. " +
+            (err <= 0.01 ? "Correct — and you blanked with water first, so the reading is trustworthy." : "Check the rearrangement: c = A ÷ (ε·l)."));
+        }
+      }, "primary"));
+      api.bench.appendChild(q);
+    }
+    api.setStep("Blank the instrument: drag the water cuvette into the blank position.", "The blank (water) sets absorbance to zero. Blanking with the sample would erase your real signal.");
+    refresh();
+  }
+
+  // ================= 5. GRAM STAINING =================
+  function gameGram() {
+    var api = shell("🦠 Gram Staining", "Stain a random unknown bacterium. Order matters, and the decolorizer step is timed: too long flips a Gram-positive cell pink, too short leaves a Gram-negative cell purple. Model: crystal violet + iodine form a complex trapped by the thick peptidoglycan of Gram-positive cells; alcohol decolorizer removes it from thin-walled Gram-negative cells, which then take up safranin.");
+    api._gameId = "gram";
+    var unknown = Math.random() < 0.5 ? "pos" : "neg";
+    var org = unknown === "pos" ? "Staphylococcus aureus (Gram-positive cocci)" : "Escherichia coli (Gram-negative rods)";
+    var ORDER = ["violet", "iodine", "decolor", "safranin"];
+    var s = { step: 0, rinsed: true, decolorSec: null, decolorState: null, viewed: false };
+    var stepNames = { violet: "Crystal violet (primary stain)", iodine: "Iodine (mordant)", decolor: "Decolorizer (alcohol)", safranin: "Safranin (counterstain)" };
+    var slide = makeZone("🔬 Slide — drop reagents here in order (rinse between steps)", function (d) {
+      if (!d || !d.kind) return;
+      if (s.step >= ORDER.length) return L.toast("Staining is done — take the slide to the microscope.");
+      var expect = ORDER[s.step];
+      if (d.kind === "rinse") {
+        s.rinsed = true;
+        slide.innerHTML = "🔬 Slide — rinsed ✓. Next: " + stepNames[expect];
+        api.setStep("Next: apply " + stepNames[expect] + ".", "Rinse between every reagent so stains do not mix on the slide.");
+        return;
+      }
+      if (d.kind !== expect) {
+        L.toast("Wrong order — next is " + stepNames[expect] + ". (Score −10)");
+        api._penalty = (api._penalty || 0) + 10;
+        return;
+      }
+      if (!s.rinsed && s.step > 0) {
+        L.toast("Rinse first! You skipped the rinse between steps. (Score −5)");
+        api._penalty = (api._penalty || 0) + 5;
+      }
+      if (d.kind === "decolor") { startDecolor(); return; }
+      s.rinsed = false; s.step++;
+      slide.innerHTML = "🔬 Slide — " + stepNames[d.kind] + " applied ✓. Rinse, then continue.";
+      if (s.step >= ORDER.length) {
+        api.setStep("Staining done. Drag the slide to the microscope, focus, and call it.", "The stain is complete — now look at the cells.");
+      } else {
+        api.setStep("Rinse the slide, then apply " + stepNames[ORDER[s.step]] + ".", "Rinse between every reagent.");
+      }
+    });
+    var reagents = [
+      { kind: "violet", label: "🟣 Crystal violet" },
+      { kind: "iodine", label: "🟤 Iodine" },
+      { kind: "decolor", label: "🧴 Decolorizer (alcohol)" },
+      { kind: "safranin", label: "🔴 Safranin" },
+      { kind: "rinse", label: "💧 Rinse (water)" }
+    ];
+    reagents.forEach(function (r) { api.bench.appendChild(makeItem(r.label, { kind: r.kind })); });
+    api.bench.appendChild(slide);
+    var scope = makeZone("🔬 Microscope — drag the finished slide here", function (d) {
+      if (d.kind !== "slide") return L.toast("Drag the slide to the microscope.");
+      if (s.step < ORDER.length) return L.toast("Finish staining first.");
+      s.viewed = true;
+      api.setStep("Focus the microscope, then make your call.", "Use the focus slider until the cells are sharp.");
+      showMicroscope();
+    });
+    var slideItem = makeItem("🔬 Stained slide", { kind: "slide" });
+    api.bench.appendChild(slideItem); api.bench.appendChild(scope);
+    var timerBar = el('<div style="margin:10px 0;display:none;"><div style="height:14px;background:#eee;border-radius:7px;overflow:hidden;"><div class="decol-fill" style="height:100%;width:100%;background:#e74c3c;"></div></div><p class="muted decol-text"></p></div>');
+    api.bench.appendChild(timerBar);
+    var decolTimer = null, decolStart = 0;
+    function startDecolor() {
+      timerBar.style.display = "block";
+      var total = 10, left = total;
+      decolStart = Date.now();
+      api.setStep("DECOLORIZER RUNNING — press “Stop decolorizer” at 5–8 seconds!", "Ideal: 5–8 s. Longer strips Gram-positive cells pink; shorter leaves Gram-negative cells purple.");
+      var fill = $(".decol-fill", timerBar), txt = $(".decol-text", timerBar);
+      fill.style.width = "100%";
+      decolTimer = setInterval(function () {
+        left = total - (Date.now() - decolStart) / 1000;
+        fill.style.width = Math.max(0, left / total * 100) + "%";
+        txt.textContent = "Decolorizing… " + Math.max(0, left).toFixed(1) + " s left — stop at 5–8 s elapsed.";
+        if (left <= 0) { stopDecolor(true); }
+      }, 100);
+      var stopBtn = btn("⏹ Stop decolorizer", function () { stopDecolor(false); }, "primary");
+      stopBtn.id = "decol-stop";
+      api.controls.appendChild(stopBtn);
+      api._decolStopBtn = stopBtn;
+    }
+    function stopDecolor(timedOut) {
+      if (decolTimer) clearInterval(decolTimer); decolTimer = null;
+      var sec = (Date.now() - decolStart) / 1000;
+      s.decolorSec = sec;
+      s.decolorState = sec > 8 ? "long" : sec < 5 ? "short" : "good";
+      if (api._decolStopBtn) { api._decolStopBtn.remove(); api._decolStopBtn = null; }
+      timerBar.style.display = "none";
+      s.rinsed = false; s.step++;
+      slide.innerHTML = "🔬 Slide — decolorized for " + sec.toFixed(1) + " s (" + s.decolorState + "). Rinse, then safranin.";
+      api.setStep("Rinse the slide, then apply Safranin.", timedOut ? "It ran the full 10 s — that is too long for a Gram-positive unknown." : "Decolorizer stopped at " + sec.toFixed(1) + " s.");
+      L.toast("Decolorizer stopped at " + sec.toFixed(1) + " s (" + s.decolorState + ").");
+    }
+    function showMicroscope() {
+      if (api._micro) return; api._micro = true;
+      var m = el('<div style="margin-top:12px;"><label>Focus: <input type="range" min="0" max="100" value="20" class="focus-slider" style="width:260px;max-width:100%;"></label> <span class="focus-val muted">blurry</span>' +
+        '<div class="micro-view" style="border:2px solid #555;border-radius:8px;min-height:80px;padding:10px;margin-top:8px;background:#111;color:#eee;font-family:monospace;">(out of focus — slide the focus control)</div></div>');
+      var slider = $(".focus-slider", m), val = $(".focus-val", m), view = $(".micro-view", m);
+      slider.addEventListener("input", function () {
+        var f = +slider.value;
+        var sharp = f >= 55 && f <= 75;
+        val.textContent = f < 55 ? "blurry — keep focusing" : f > 75 ? "overshot — back off a little" : "sharp ✓";
+        if (!sharp) { view.textContent = "(out of focus — slide the focus control)"; return; }
+        // What the user actually sees depends on unknown + decolorizer timing
+        var appearsPos;
+        if (unknown === "pos") appearsPos = s.decolorState !== "long";
+        else appearsPos = s.decolorState === "short";
+        var shape = unknown === "pos" ? "round cocci in clusters" : "rod-shaped cells";
+        view.textContent = appearsPos
+          ? "You see PURPLE " + shape + " — Gram-positive appearance."
+          : "You see PINK " + shape + " — Gram-negative appearance.";
+        view.style.color = appearsPos ? "#c77dff" : "#ff8fa3";
+        api.setStep("Make your call: is the unknown Gram-positive or Gram-negative?", "Purple = Gram-positive, pink = Gram-negative — but remember your decolorizer timing.");
+        showCall(appearsPos);
+      });
+      api.bench.appendChild(m);
+    }
+    function showCall(appearsPos) {
+      if (api._called) return; api._called = true;
+      var q = el('<div style="margin-top:12px;"><strong>Your call:</strong> </div>');
+      q.appendChild(btn("Gram-positive", function () { finishGram(true, appearsPos); }, "primary"));
+      q.appendChild(btn("Gram-negative", function () { finishGram(false, appearsPos); }, "primary"));
+      api.bench.appendChild(q);
+    }
+    function finishGram(calledPos, appearsPos) {
+      var correct = (calledPos && unknown === "pos") || (!calledPos && unknown === "neg");
+      var score = 100 - (api._penalty || 0);
+      if (s.decolorState !== "good") score -= 15;
+      if (!correct) score -= 40;
+      var timing = s.decolorState === "good" ? "Your decolorizer timing was ideal (5–8 s)." :
+        s.decolorState === "long" ? "You decolorized for " + s.decolorSec.toFixed(1) + " s — too long, which strips the crystal violet–iodine complex even from Gram-positive cells, so a Gram-positive unknown looks pink." :
+        "You decolorized for only " + s.decolorSec.toFixed(1) + " s — too short, so the complex stays even in Gram-negative cells and they look purple.";
+      finish(api, "Gram Staining", score,
+        "The unknown was " + org + ". You called it Gram-" + (calledPos ? "positive" : "negative") + " — " + (correct ? "correct." : "incorrect.") + " " + timing +
+        " Under the microscope it appeared " + (appearsPos ? "purple (Gram-positive appearance)" : "pink (Gram-negative appearance)") + ".");
+    }
+    api._showMe = function () {
+      if (s.step < ORDER.length) { api.hintEl.textContent = "Show me: next is " + stepNames[ORDER[s.step]] + " — drag it onto the slide" + (s.step > 0 && !s.rinsed ? ", after rinsing." : ".") + " Order: crystal violet → iodine → decolorizer → safranin, rinsing between each."; }
+      else if (!s.viewed) { highlight(slideItem); api.hintEl.textContent = "Show me: drag the stained slide to the microscope, then focus."; }
+      else api.hintEl.textContent = "Show me: focus until the cells are sharp, then call Gram-positive (purple) or Gram-negative (pink).";
+    };
+    api.setStep("Apply Crystal violet to the slide.", "Order: crystal violet → iodine → decolorizer → safranin, with a rinse between each step.");
+  }
+
+  // ================= 6. PCR SETUP =================
+  function gamePCR() {
+    var api = shell("🧫 PCR Setup", "Build a 25 µL PCR: master mix, forward primer, reverse primer, template DNA and water. Then run 30 cycles and read the gel. Model: copies ≈ N₀·(1+E)ⁿ with efficiency E ≈ 1 (ideal), so one template roughly doubles each cycle.");
+    api._gameId = "pcr";
+    var s = { added: {}, primerVol: null, loaded: false, ran: false };
+    var COMP = [
+      { kind: "master", label: "Master mix (Taq, dNTPs, buffer)", vol: "12.5 µL" },
+      { kind: "fprimer", label: "Forward primer", vol: "?" },
+      { kind: "rprimer", label: "Reverse primer", vol: "?" },
+      { kind: "template", label: "Template DNA", vol: "1.0 µL" },
+      { kind: "water", label: "Nuclease-free water", vol: "to 25 µL" }
+    ];
+    var checkEl = el('<div style="border:1px solid #ccc;border-radius:8px;padding:10px;margin:10px 0;"><strong>Live checklist</strong><ul class="pcr-check"></ul><p class="muted pcr-vol-warn"></p></div>');
+    api.bench.appendChild(checkEl);
+    var tube = makeZone("🧪 PCR tube — drop components here", function (d) {
+      if (s.added[d.kind]) return L.toast("Already added.");
+      if (d.kind === "fprimer" || d.kind === "rprimer") {
+        if (s.primerVol === null) {
+          api.setStep("Choose the primer volume before adding primers.", "Standard: 0.5 µL of each 10 µM primer. 5 µL is far too much and causes primer-dimer.");
+          showPrimerChoice(d.kind);
+          return;
+        }
+      }
+      s.added[d.kind] = true;
+      tube.innerHTML = "🧪 PCR tube — " + Object.keys(s.added).length + " of 5 components added";
+      refreshCheck();
+      if (Object.keys(s.added).length === 5) api.setStep("All components in. Load the tube into the thermal cycler.", "Check the checklist — any volume warnings?");
+      else api.setStep("Keep adding components — " + (5 - Object.keys(s.added).length) + " left.", "Master mix, both primers, template and water.");
+    });
+    COMP.forEach(function (c) { api.bench.appendChild(makeItem("🧪 " + c.label + " (" + c.vol + ")", { kind: c.kind })); });
+    api.bench.appendChild(tube);
+    var cycler = makeZone("🔥 Thermal cycler — drop the PCR tube here to load it", function (d) {
+      if (d.kind !== "tube") return L.toast("Drag the PCR tube to the cycler.");
+      if (Object.keys(s.added).length < 5) return L.toast("Add all 5 components first — check the checklist.");
+      s.loaded = true;
+      cycler.innerHTML = "🔥 Thermal cycler — tube loaded ✓";
+      api.setStep("Run 30 cycles: 95 °C denature, 58 °C anneal, 72 °C extend.", "Annealing at 58 °C is where the primers bind the template.");
+      showRun();
+    });
+    var tubeItem = makeItem("🧪 PCR tube (assembled)", { kind: "tube" });
+    api.bench.appendChild(tubeItem); api.bench.appendChild(cycler);
+    var gelView = el('<div style="border:2px solid #555;border-radius:8px;background:#eaf6ff;padding:10px;margin:10px 0;min-height:70px;font-family:monospace;display:none;"></div>');
+    api.bench.appendChild(gelView);
+    function refreshCheck() {
+      var ul = $(".pcr-check", checkEl);
+      ul.innerHTML = COMP.map(function (c) {
+        var done = !!s.added[c.kind];
+        var v = (c.kind === "fprimer" || c.kind === "rprimer") && s.primerVol !== null ? s.primerVol + " µL" : c.vol;
+        return "<li>" + (done ? "✅" : "⬜") + " " + c.label + " — " + v + "</li>";
+      }).join("");
+      var warn = $(".pcr-vol-warn", checkEl);
+      warn.textContent = s.primerVol !== null && s.primerVol > 1
+        ? "⚠️ Volume warning: " + s.primerVol + " µL of each primer is far too much — expect primer-dimer on the gel."
+        : s.primerVol !== null ? "Primer volume " + s.primerVol + " µL each — within the normal range." : "";
+    }
+    function showPrimerChoice(kind) {
+      if (api._primerQ) return; api._primerQ = true;
+      var q = el('<div style="margin-top:10px;"><strong>Primer volume (each primer)?</strong> </div>');
+      q.appendChild(btn("0.5 µL (standard)", function () { s.primerVol = 0.5; api._primerQ = false; q.remove(); tube._handler({ kind: kind }, tube); }));
+      q.appendChild(btn("5.0 µL (excess)", function () { s.primerVol = 5.0; api._primerQ = false; q.remove(); tube._handler({ kind: kind }, tube); }));
+      api.bench.appendChild(q);
+    }
+    function showRun() {
+      if (api._runShown) return; api._runShown = true;
+      var r = el('<div style="margin-top:10px;"><button type="button" class="btn primary run-btn">▶ Run 30 cycles</button> <span class="run-status muted"></span></div>');
+      $(".run-btn", r).addEventListener("click", function () {
+        var st = $(".run-status", r);
+        var n = 0;
+        st.textContent = "Cycle 0 / 30…";
+        var iv = setInterval(function () {
+          n++;
+          st.textContent = "Cycle " + n + " / 30 — 95 °C → 58 °C → 72 °C…";
+          if (n >= 30) {
+            clearInterval(iv);
+            s.ran = true;
+            st.textContent = "Done — 30 cycles complete.";
+            showGel();
+          }
+        }, 120);
+      });
+      api.bench.appendChild(r);
+    }
+    function showGel() {
+      gelView.style.display = "block";
+      var missing = [];
+      if (!s.added.template) missing.push("template DNA");
+      if (!s.added.fprimer || !s.added.rprimer) missing.push("primer(s)");
+      if (!s.added.master) missing.push("master mix");
+      var lines = ["Gel result (expected product: 450 bp):"];
+      if (missing.length) {
+        lines.push("(no band — missing: " + missing.join(", ") + ". No complete reaction, no product.)");
+        gelView.textContent = lines.join("\n");
+        finish(api, "PCR Setup", 40,
+          "No band on the gel. You left out " + missing.join(", ") + " — PCR needs template, both primers, Taq/dNTPs (master mix) and water. Without any one of them there is nothing to amplify, so no 450 bp product appears.");
+        return;
+      }
+      if (s.primerVol > 1) {
+        lines.push("450 bp  |----█  (faint product)");
+        lines.push("<50 bp  |--------------------------------█  (strong primer-dimer band)");
+        gelView.textContent = lines.join("\n");
+        finish(api, "PCR Setup", 55,
+          "The gel shows a faint 450 bp product plus a strong low band (<50 bp) — primer-dimer. You used " + s.primerVol + " µL of each primer, far above the standard 0.5 µL; excess primer binds itself instead of the template. With 0.5 µL primers you would get a single clean 450 bp band.");
+        return;
+      }
+      lines.push("450 bp  |------------█  (single bright band ✓)");
+      gelView.textContent = lines.join("\n");
+      finish(api, "PCR Setup", 100,
+        "Single bright band at 450 bp — a clean PCR. All five components were present at sensible volumes, and 30 cycles (95 °C denature, 58 °C anneal, 72 °C extend) amplified the template. Ideal-efficiency model: copies ≈ N₀ × 2³⁰.");
+    }
+    api._showMe = function () {
+      if (Object.keys(s.added).length < 5) api.hintEl.textContent = "Show me: add the missing components to the tube — master mix, forward primer, reverse primer, template, water. Use 0.5 µL of each primer.";
+      else if (!s.loaded) { highlight(tubeItem); api.hintEl.textContent = "Show me: drag the assembled PCR tube into the thermal cycler."; }
+      else api.hintEl.textContent = "Show me: run 30 cycles, then read the gel — one band at 450 bp means success.";
+    };
+    api.setStep("Add the components to the PCR tube — watch the live checklist.", "Every component matters: no template, no primers or no master mix means no band.");
+    refreshCheck();
+  }
+
+  // ================= 7. DNA EXTRACTION =================
+  function gameExtraction() {
+    var api = shell("🧬 DNA Extraction", "Extract DNA from cells, step by step. Choices matter: skipping the wash leaves contaminants, skipping RNase leaves RNA, and eluting into the wrong tube loses most of your DNA. Model: pure DNA has A260/A280 ≈ 1.8.");
+    api._gameId = "extraction";
+    var STEPS = [
+      { id: "lyse", label: "1. Lyse cells", desc: "Break the cells open to release DNA." },
+      { id: "rnase", label: "2. RNase (optional)", desc: "Digest RNA so it does not contaminate the DNA. Optional — but skipping it shows up in the purity reading." },
+      { id: "bind", label: "3. Bind to column", desc: "DNA binds the silica column; the rest flows through." },
+      { id: "spin", label: "4. Spin", desc: "Centrifuge to pull the liquid through the column." },
+      { id: "wash", label: "5. Wash", desc: "Wash away salts and proteins from the column." },
+      { id: "dryspin", label: "6. Dry spin", desc: "Spin again to remove leftover wash buffer/ethanol." },
+      { id: "transfer", label: "7. Move column to a fresh tube", desc: "The collection tube holds waste — eluting into it loses your DNA." },
+      { id: "elute", label: "8. Elute", desc: "Add elution buffer and spin the DNA off the column." }
+    ];
+    var s = { i: 0, skippedRnase: false, skippedWash: false, elutedIntoWaste: false, done: false };
+    var stepList = el('<div style="margin:10px 0;"></div>');
+    function drawSteps() {
+      stepList.innerHTML = STEPS.map(function (st, idx) {
+        var mark = idx < s.i ? "✅" : idx === s.i ? "👉" : "⬜";
+        return "<div>" + mark + " " + st.label + "</div>";
+      }).join("");
+    }
+    api.bench.appendChild(stepList);
+    var actionBtn = btn("Do next step", function () { doStep(false); }, "primary");
+    var skipBtn = btn("Skip this step", function () { doStep(true); });
+    api.controls.appendChild(actionBtn); api.controls.appendChild(skipBtn);
+    api._showMe = function () {
+      if (s.done) return;
+      var st = STEPS[s.i];
+      api.hintEl.textContent = "Show me: next is “" + st.label + "” — " + st.desc + (st.id === "rnase" ? " You can skip it, but the A260/A280 will show it." : st.id === "transfer" ? " Always move to a FRESH tube before eluting." : "");
+    };
+    function doStep(skip) {
+      if (s.done) return;
+      var st = STEPS[s.i];
+      if (skip) {
+        if (st.id === "rnase") { s.skippedRnase = true; L.toast("RNase skipped — RNA will stay in the sample."); }
+        else if (st.id === "wash") { s.skippedWash = true; L.toast("Wash skipped — salts/protein will contaminate the DNA."); }
+        else if (st.id === "transfer") { s.elutedIntoWaste = false; L.toast("You skipped moving to a fresh tube — the next step will elute into the waste tube."); s.skippedTransfer = true; }
+        else { L.toast("That step cannot be skipped — do it to continue."); return; }
+      } else if (st.id === "elute") {
+        // Elution target choice
+        showEluteChoice();
+        return;
+      }
+      s.i++;
+      if (s.i >= STEPS.length) finishExtraction();
+      else { drawSteps(); api.setStep("Next: " + STEPS[s.i].label + ".", STEPS[s.i].desc); }
+      drawSteps();
+    }
+    function showEluteChoice() {
+      if (api._eluteQ) return; api._eluteQ = true;
+      var q = el('<div style="margin-top:10px;"><strong>Elute into which tube?</strong> </div>');
+      q.appendChild(btn("Fresh clean tube ✓", function () {
+        s.elutedIntoWaste = !!s.skippedTransfer;
+        api._eluteQ = false; q.remove(); s.i++; finishExtraction();
+      }, "primary"));
+      q.appendChild(btn("Collection (waste) tube", function () {
+        s.elutedIntoWaste = true;
+        api._eluteQ = false; q.remove(); s.i++; finishExtraction();
+      }));
+      api.bench.appendChild(q);
+      api.setStep("Choose the elution tube carefully.", "The collection tube contains flow-through waste. Eluting into it mixes your DNA back with waste — most of it is lost.");
+    }
+    function finishExtraction() {
+      s.done = true;
+      drawSteps();
+      var ratio = 1.8, yieldNg = 120, notes = [];
+      if (s.skippedWash) { ratio = 1.35; yieldNg = 90; notes.push("Skipping the wash left protein/salt behind — A260/A280 fell to ~1.35 (pure DNA ≈ 1.8; below ~1.7 means contamination)."); }
+      if (s.skippedRnase) { ratio = 2.0; notes.push("Skipping RNase left RNA in the sample — RNA absorbs strongly at 260 nm, pushing A260/A280 up to ~2.0 and inflating the apparent yield."); }
+      if (s.elutedIntoWaste) { yieldNg = 8; notes.push("Eluting into the collection (waste) tube lost almost all the DNA — the eluate mixed with flow-through waste. Yield collapsed to ~8 ng/µL."); }
+      var score = 100;
+      if (s.skippedWash) score -= 25;
+      if (s.skippedRnase) score -= 20;
+      if (s.elutedIntoWaste) score -= 45;
+      finish(api, "DNA Extraction", score,
+        "Result: yield " + yieldNg + " ng/µL, A260/A280 = " + ratio.toFixed(2) + " (pure DNA ≈ 1.8). " +
+        (notes.length ? notes.join(" ") : "Clean extraction: all steps done in order, into a fresh tube — high yield and pure DNA."));
+    }
+    api.setStep("Next: 1. Lyse cells.", STEPS[0].desc);
+    drawSteps();
+  }
+
+  var GAMES_IMPL = {
+    titration: gameTitration,
+    pipette: gamePipette,
+    gel: gameGel,
+    spectro: gameSpectro,
+    gram: gameGram,
+    pcr: gamePCR,
+    extraction: gameExtraction
+  };
+
+  window.LaboraPlay = { render: render };
+})();

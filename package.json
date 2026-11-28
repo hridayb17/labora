@@ -1,0 +1,1 @@
+{"dependencies":{"bcryptjs":"^3.0.3","express":"^5.3.0","jsonwebtoken":"^9.0.3","pg":"^8.23.1"},"description":"Labora — a virtual laboratory for life-science students. Standalone build with accounts (v1.1, no Lab AI).","main":"server.js","name":"labora-standalone","private":true,"scripts":{"preview":"node server.js","start":"node server.js"},"version":"1.1.0"}

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Labora — Your laboratory. Anywhere.</title>
+<meta name="description" content="Labora is a virtual laboratory for molecular biology students: drag-and-drop Play Lab games, simulated instruments, guided experiments, gel scan analysis, R Code Lab and a calendar. Don't just study science. Experience it.">
+<meta property="og:title" content="Labora — Your laboratory. Anywhere.">
+<meta property="og:description" content="A virtual laboratory for molecular biology: Play Lab games, simulated instruments, guided experiments, gel analysis and R in the browser.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
+</head>
+<body>
+<header class="topbar">
+  <a class="logo" href="#home" data-nav="home">labora<span class="dot">.</span></a>
+  <div class="tagline">Your laboratory. Anywhere.</div>
+  <div class="mode-toggle" role="group" aria-label="Experience mode">
+    <button id="mode-beginner" class="active" type="button">Beginner</button>
+    <button id="mode-expert" type="button">Experienced</button>
+  </div>
+  <div class="xp" id="xp-badge">0 XP · Level 1</div>
+  <div class="account-area" id="account-area"></div>
+</header>
+<nav class="mainnav" aria-label="Main navigation">
+  <div class="nav-group"><span>Start</span><button data-nav="home">Home</button><button data-nav="play">Play Lab</button></div>
+  <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button></div>
+  <div class="nav-group"><span>Learn</span><button data-nav="learn">Learn</button></div>
+  <div class="nav-group"><span>Analyse</span><button data-nav="analyse">Analyse</button></div>
+  <div class="nav-group"><span>My work</span><button data-nav="work">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
+  <div class="nav-group"><span>More</span><button data-nav="more">Lab AI</button><button data-nav="more">Manuals</button></div>
+</nav>
+
+<main>
+<section id="sec-home" class="page active">
+  <div class="hero">
+    <h1>Don't just study science.<br><span>Experience it.</span></h1>
+    <p>Enter a virtual lab, play real bench skills as drag-and-drop games, run guided MBG experiments, analyse a real gel photo, and run R in your browser — no lab coat required.</p>
+    <div class="hero-cta"><button class="btn primary" data-nav="play">Start a lab →</button><button class="btn" data-nav="lab">Enter Laboratory</button></div>
+    <div id="next-up" class="next-up">No sessions scheduled yet — add one in Calendar.</div>
+  </div>
+  <div class="cards" id="home-cards"></div>
+  <div class="card"><h2>Today's sessions</h2><div id="home-sessions"><p class="muted">No sessions yet. Add a lab, lecture, deadline or experiment in Calendar.</p></div>
+  <button class="btn" data-nav="work" data-sub="calendar">Open Calendar</button></div>
+  <div class="card"><h2>Lab AI — coming soon</h2><p class="muted">Lab AI and Manual-to-Lab AI analysis are not in this first published version. They will be added after launch — this version never fakes an AI answer.</p><button class="btn" data-nav="more">Learn more</button></div>
+</section>
+
+<section id="sec-play" class="page"><h1>Play Lab</h1><p class="muted">Drag-and-drop bench games. One task at a time, with hints, scoring and a Notebook save. Works with touch and mouse; every game also has button fallbacks.</p><div class="cards" id="game-list"></div><div id="game-stage" class="stage"></div></section>
+
+<section id="sec-lab" class="page"><h1>Virtual Lab</h1><p class="muted">Twelve instruments, simulated from real models — not made-up numbers. Change a setting, watch the output change.</p><div class="cards" id="instrument-list"></div><div id="instrument-stage" class="stage"></div></section>
+
+<section id="sec-experiments" class="page"><h1>Guided Experiments</h1><p class="muted">Step-by-step experiments with checkpoints. Save each result to your Notebook.</p><div class="cards" id="exp-list"></div><div id="exp-stage" class="stage"></div></section>
+
+<section id="sec-learn" class="page"><h1>Learn</h1>
+  <h2>Molecular View</h2><div class="cards" id="mol-list"></div><div id="mol-stage" class="stage"></div>
+  <h2>Scientific Toolkit</h2><div id="toolkit"></div>
+  <h2>Check your understanding</h2><div id="quiz" class="stage"></div>
+</section>
+
+<section id="sec-analyse" class="page"><h1>Analyse your results</h1>
+  <h2>Gel Scan Analysis</h2><div id="gel-scan" class="stage"></div>
+  <h2>R Code Lab</h2><div id="r-lab" class="stage"></div>
+</section>
+
+<section id="sec-work" class="page"><h1>My work</h1>
+  <h2>Calendar</h2><div id="calendar"></div>
+  <h2>Notebook</h2><div id="notebook" class="stage"></div>
+  <h2>Projects</h2><div id="projects" class="stage"></div>
+  <h2>Scientific Profile</h2><div id="profile" class="stage"></div>
+</section>
+
+<section id="sec-more" class="page"><h1>More</h1>
+  <div class="card"><h2>Lab AI — coming soon</h2><p>Lab AI is not included in this first published version. When it arrives it will answer lab questions with real, cited references — it will not invent papers, measurements or results. This version deliberately does not fake AI answers.</p></div>
+  <div class="card"><h2>Manual-to-Lab — coming soon</h2><p>Uploading a lab manual and turning it into a personalised interactive lab will be added with Lab AI, after launch. For now, use the guided experiments and the Virtual Lab instruments.</p></div>
+  <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for molecular biology and genetics students. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
+</section>
+</main>
+<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training.</p></footer>
+<div id="toast" role="status"></div>
+<div id="auth-modal" class="auth-modal" style="display:none" role="dialog" aria-label="Account">
+  <div class="auth-box">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Your account</h2><button class="btn btn-small" id="auth-close" type="button">Close</button></div>
+    <div id="auth-body"></div>
+  </div>
+</div>
+<script src="core.js"></script>
+<script src="auth.js"></script>
+<script src="playlab.js"></script>
+<script src="instruments.js"></script>
+<script src="experiments.js"></script>
+<script src="analyse.js"></script>
+<script src="work.js"></script>
+<script>
+// Wire nav after all modules load
+document.addEventListener('DOMContentLoaded', () => { Labora.init(); });
+</script>
+</body>
+</html>

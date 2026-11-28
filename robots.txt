@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://trylabora.com/sitemap.xml
