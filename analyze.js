@@ -1084,7 +1084,7 @@
   /* ============================================================
    * Module entry point — called by Labora.init()
    * ============================================================ */
-  window.LaboraAnalyse = {
+  window.LaboraAnalyze = {
     render: function () {
       if (!window.Labora) return;
       renderGel();
