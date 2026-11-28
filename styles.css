@@ -142,3 +142,68 @@ body.pl-dragging .pl-zone.over{border-color:var(--mint);box-shadow:0 0 0 4px rgb
 /* Legend spacing: gap + margin so items can never render concatenated */
 .legend-item{margin-right:14px}
 .legend-item:last-child{margin-right:0}
+
+/* ===== v1.3: visual bench scenes for ALL Play Lab games (same standard as Titration) ===== */
+.zone-status{font-size:.9rem;color:var(--muted);text-align:center}
+.bench-scene .pl-zone{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:200px}
+.bench-scene .pl-zone .pl-zone-label{text-align:center}
+/* --- Micropipette: pipette shape + sample tubes --- */
+.pipette-shape{position:relative;width:90px;height:170px;margin:6px auto 0}
+.pipette-body{position:absolute;top:0;left:50%;transform:translateX(-50%);width:34px;height:120px;background:linear-gradient(180deg,#3a5a6b,#22384a);border:2px solid var(--muted);border-radius:10px 10px 4px 4px}
+.pipette-window{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:26px;background:#0B141A;border:1px solid var(--border);border-radius:4px;color:var(--mint);font-size:.8rem;font-weight:700;text-align:center;padding:2px 0;z-index:2}
+.pipette-tip{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:44px solid #dfe9f5;opacity:0}
+.pipette-shape.tip-on .pipette-tip{opacity:1}
+.tube-shape{position:relative;width:46px;height:120px;margin:6px auto 0;background:rgba(255,255,255,.05);border:2px solid var(--muted);border-radius:0 0 14px 14px;overflow:hidden}
+.tube-liquid{position:absolute;bottom:0;left:0;right:0;height:55%;background:linear-gradient(180deg,#7dd3fc,#38bdf8);transition:height .3s ease}
+.tube-shape.tube-b .tube-liquid{height:0%;background:linear-gradient(180deg,#a78bfa,#7c3aed)}
+/* --- Gel electrophoresis: gel box with wells and lanes --- */
+.gel-box{background:#0d1b26;border:1px solid var(--border);border-radius:12px;padding:14px;margin:12px 0}
+.gel-box .gel-wells{display:flex;gap:10px;justify-content:space-around;margin-bottom:6px}
+.gel-box .gel-wells .pl-zone{min-height:0;padding:10px 8px;flex:1}
+.well-hole{width:34px;height:10px;background:#000;border:1px solid var(--muted);border-radius:4px;margin:4px auto}
+.gel-lanes{display:flex;gap:10px;justify-content:space-around;background:#12283a;border-radius:8px;padding:10px 6px;min-height:170px}
+.gel-lane{position:relative;flex:1;max-width:120px;background:rgba(255,255,255,.04);border-radius:6px;min-height:150px}
+.gel-band{position:absolute;left:12%;right:12%;height:7px;background:#46E8B1;border-radius:3px;box-shadow:0 0 8px rgba(70,232,177,.7)}
+.gel-band.dim{background:#2a7fff;box-shadow:0 0 8px rgba(42,127,255,.7)}
+.gel-band-label{position:absolute;left:110%;top:-4px;font-size:.75rem;color:var(--text);white-space:nowrap}
+.gel-status{color:var(--muted);font-size:.9rem;margin-top:8px;text-align:center}
+/* --- Spectrophotometer: instrument body + cuvettes --- */
+.spec-body{display:grid;grid-template-columns:1fr 1fr;gap:14px;grid-column:1 / -1;background:#10202c;border:1px solid var(--border);border-radius:14px;padding:16px}
+.cuvette-shape{position:relative;width:44px;height:90px;margin:6px auto 0;background:rgba(255,255,255,.05);border:2px solid var(--muted);border-radius:4px;overflow:hidden}
+.cuvette-liquid{position:absolute;bottom:0;left:0;right:0;height:0%;background:linear-gradient(180deg,#f3b96b,#d97706);transition:height .3s ease}
+.cuvette-shape.water .cuvette-liquid{height:70%;background:linear-gradient(180deg,#7dd3fc,#38bdf8)}
+.cuvette-shape.sample .cuvette-liquid{height:70%;background:linear-gradient(180deg,#f3b96b,#d97706)}
+.cuvette-shape.bad .cuvette-liquid{height:70%;background:linear-gradient(180deg,#ff8fa3,#e11d48)}
+.spec-display{background:#0B141A;border:1px solid var(--border);border-radius:8px;color:var(--mint);font-family:monospace;font-size:1.2rem;font-weight:700;text-align:center;padding:8px;margin-top:8px}
+/* --- Gram staining: slide + microscope --- */
+.slide-shape{position:relative;width:170px;height:64px;margin:8px auto 0;background:rgba(255,255,255,.08);border:2px solid var(--muted);border-radius:6px;overflow:hidden}
+.slide-smear{position:absolute;inset:14px 30px;background:#dfe9f5;opacity:.25;border-radius:50%;transition:background .3s ease,opacity .3s ease}
+.slide-smear.violet{background:#7b2fbe;opacity:.85}
+.slide-smear.iodine{background:#8a5a2b;opacity:.85}
+.slide-smear.decolor{background:#dfe9f5;opacity:.3}
+.slide-smear.safranin{background:#e26d7a;opacity:.85}
+.scope-shape{position:relative;width:150px;height:150px;margin:6px auto 0}
+.scope-body{position:absolute;top:0;left:50%;transform:translateX(-50%);width:26px;height:90px;background:#3a5a6b;border:2px solid var(--muted);border-radius:8px}
+.scope-eye{position:absolute;top:-8px;left:50%;transform:translateX(-50%) rotate(-25deg);width:34px;height:12px;background:var(--muted);border-radius:6px}
+.scope-stage{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);width:110px;height:10px;background:#22384a;border:1px solid var(--muted);border-radius:4px}
+.scope-base{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:120px;height:16px;background:#22384a;border:1px solid var(--muted);border-radius:6px}
+.scope-view{position:absolute;bottom:44px;left:50%;transform:translateX(-50%);width:60px;height:34px;background:#111;border:2px solid var(--muted);border-radius:50%;color:#eee;font-size:.7rem;display:flex;align-items:center;justify-content:center;text-align:center}
+/* --- PCR: tube filling + thermal cycler --- */
+.pcr-tube-shape{position:relative;width:44px;height:110px;margin:6px auto 0;background:rgba(255,255,255,.05);border:2px solid var(--muted);border-radius:0 0 16px 16px;overflow:hidden}
+.pcr-tube-liquid{position:absolute;bottom:0;left:0;right:0;height:0%;background:linear-gradient(180deg,#a78bfa,#7c3aed);transition:height .3s ease}
+.pcr-tube-cap{width:48px;height:12px;background:var(--muted);border-radius:4px;margin:0 auto}
+.cycler-box{position:relative;width:100%;max-width:220px;margin:6px auto 0;background:#22384a;border:2px solid var(--muted);border-radius:12px;padding:12px;text-align:center}
+.cycler-display{background:#0B141A;border:1px solid var(--border);border-radius:8px;color:var(--mint);font-family:monospace;font-size:1rem;font-weight:700;padding:8px;margin-top:8px;min-height:2.4em}
+.cycler-lid{width:70%;height:10px;background:var(--muted);border-radius:5px;margin:0 auto 8px}
+/* --- DNA extraction: step pipeline + column --- */
+.ext-steps{display:grid;gap:6px;margin:10px 0}
+.ext-step{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--muted)}
+.ext-step.current{border-color:var(--gold);color:var(--text);font-weight:700}
+.ext-step.done{border-color:var(--mint);color:var(--text)}
+.ext-step.done::before{content:"✓ "}
+.ext-step.current::before{content:"👉 "}
+.ext-column{position:relative;width:60px;height:130px;margin:6px auto 0}
+.ext-col-body{position:absolute;top:0;left:50%;transform:translateX(-50%);width:44px;height:80px;background:#3a5a6b;border:2px solid var(--muted);border-radius:6px 6px 0 0}
+.ext-col-tip{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:10px solid transparent;border-right:10px solid transparent;border-top:34px solid #dfe9f5}
+.ext-col-tube{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:52px;height:26px;background:rgba(255,255,255,.05);border:2px solid var(--muted);border-radius:0 0 10px 10px}
+@media(max-width:640px){.spec-body{grid-template-columns:1fr}}

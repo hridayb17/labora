@@ -300,7 +300,8 @@
       if (!s.pink && s.v < 25.0) score = Math.min(score, 50);
       var summary = "You stopped at " + s.v.toFixed(2) + " mL NaOH (pH " + titrPH(s.v).toFixed(2) + "). " +
         "The equivalence point is 25.0 mL, where moles of NaOH equal moles of HCl (0.1 M × 25.0 mL = 2.50 mmol each) and pH = 7.0. " +
-        (err <= 0.5 ? "Excellent endpoint control — the pink appeared right at the equivalence point." :
+        (err <= 0.5 && s.v <= 25.0 ? "Stopped right at the equivalence point — the solution is still colourless at pH 7.0; the first permanent pale pink appears with the next drop past 25.0 mL." :
+          err <= 0.5 ? "Excellent endpoint control — the first permanent pale pink appeared just past the equivalence point." :
           err <= 2.0 ? "Close, but you overshot/undershot the endpoint — near 25 mL, add one drop at a time and swirl." :
             "Well past/short of the endpoint — the pH changes very steeply near 25.0 mL, so single drops matter there.");
       finish(api, "Titration", score, summary);
@@ -309,39 +310,62 @@
     refresh();
   }
 
-  // ================= 2. MICROPIPETTE =================
   function gamePipette() {
     var api = shell("💉 Micropipette", "Pipette a sample from Tube A into Tube B. The target volume is 150 µL. Model: a P200 micropipette, range 20–200 µL; the dial sets the volume you actually draw.");
     api._gameId = "pipette";
     var s = { tip: false, vol: 100, drawn: false, done: false };
-    var pipette = makeZone("🔬 Pipette — drop a tip box item here to fit a tip", function (d) {
-      if (d.kind !== "tip") return L.toast("That is not a pipette tip.");
+    function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
+    // --- Visual bench: pipette shape + two tubes ---
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
+    var tipBox = makeItem("📦 Tip box (sterile tips)", { kind: "tip" });
+    var pipetteItem = makeItem("🔬 Pipette (P200)", { kind: "pipette" });
+    itemsRow.appendChild(tipBox); itemsRow.appendChild(pipetteItem);
+    benchScene.appendChild(itemsRow);
+    var pipette = makeZone("Pipette — drop a tip box item here to fit a tip", function (d) {
+      if (d.kind !== "tip") return L.toast("That is not a pipette tip — drag the tip box onto the pipette.");
       if (s.tip) return L.toast("A tip is already fitted.");
-      s.tip = true; pipette.innerHTML = "🔬 Pipette — tip fitted ✓ (volume " + s.vol + " µL)";
+      s.tip = true;
+      pipette.querySelector(".pipette-shape").classList.add("tip-on");
+      zoneStatus(pipette, "Tip fitted ✓ — set the dial to 150 µL, then draw from Tube A.");
       api.setStep("Set the volume dial to exactly 150 µL, then draw from Tube A.", "Use the slider or the −/+ buttons. The target is 150 µL.");
       refresh();
     });
-    var tubeA = makeZone("🧪 Tube A (sample) — drag the pipette here to draw", function (d) {
+    pipette.classList.add("bench-pipette");
+    pipette.innerHTML = '<span class="pl-zone-label">🔬 Pipette (P200)</span>' +
+      '<div class="pipette-shape"><div class="pipette-window">100 µL</div><div class="pipette-body"></div><div class="pipette-tip"></div></div>' +
+      '<div class="zone-status">No tip — drag the tip box here to fit one.</div>';
+    var tubeA = makeZone("Tube A — drag the pipette here to draw", function (d) {
       if (d.kind !== "pipette") return L.toast("Drag the pipette (with its tip) to Tube A.");
       if (!s.tip) return L.toast("Fit a tip first — never pipette without one.");
       if (s.drawn) return L.toast("You already drew a sample.");
       s.drawn = true;
+      tubeA.querySelector(".tube-liquid").style.height = "20%";
+      zoneStatus(tubeA, "Sample drawn (" + s.vol + " µL) — now dispense into Tube B.");
       api.setStep("Dispense into Tube B.", "Press the plunger — or drag the pipette to Tube B.");
       refresh();
     });
-    var tubeB = makeZone("🧪 Tube B (empty) — drag the pipette here to dispense", function (d) {
+    tubeA.classList.add("bench-tube");
+    tubeA.innerHTML = '<span class="pl-zone-label">🧪 Tube A (sample)</span>' +
+      '<div class="tube-shape"><div class="tube-liquid"></div></div>' +
+      '<div class="zone-status">Sample — drag the pipette here to draw.</div>';
+    var tubeB = makeZone("Tube B — drag the pipette here to dispense", function (d) {
       if (d.kind !== "pipette") return L.toast("Drag the pipette to Tube B.");
       if (!s.drawn) return L.toast("Draw from Tube A first.");
+      tubeB.querySelector(".tube-liquid").style.height = "55%";
+      zoneStatus(tubeB, "Received " + s.vol + " µL ✓");
       finishPipette();
     });
-    var tipBox = makeItem("📦 Tip box (sterile tips)", { kind: "tip" });
-    var pipetteItem = makeItem("🔬 Pipette (P200)", { kind: "pipette" });
-    var dial = el('<div style="margin:12px 0;"><label>Volume dial: <strong class="vol-val">100 µL</strong></label><br>' +
+    tubeB.classList.add("bench-tube");
+    tubeB.innerHTML = '<span class="pl-zone-label">🧪 Tube B (empty)</span>' +
+      '<div class="tube-shape tube-b"><div class="tube-liquid"></div></div>' +
+      '<div class="zone-status">Empty — drag the pipette here to dispense.</div>';
+    benchScene.appendChild(pipette); benchScene.appendChild(tubeA); benchScene.appendChild(tubeB);
+    var dial = el('<div class="pl-readout" style="grid-column:1 / -1;"><label>Volume dial: <strong class="vol-val">100 µL</strong></label><br>' +
       '<input type="range" min="20" max="200" step="1" value="100" class="vol-slider" style="width:260px;max-width:100%;"> ' +
       '<button type="button" class="btn vol-minus">−10</button> <button type="button" class="btn vol-plus">+10</button></div>');
-    api.bench.appendChild(tipBox); api.bench.appendChild(pipetteItem);
-    api.bench.appendChild(pipette); api.bench.appendChild(tubeA); api.bench.appendChild(tubeB);
-    api.bench.appendChild(dial);
+    benchScene.appendChild(dial);
+    api.bench.appendChild(benchScene);
     var fitBtn = btn("Fit a tip (button)", function () { pipette._handler({ kind: "tip" }, pipette); });
     var drawBtn = btn("Draw from Tube A (button)", function () { tubeA._handler({ kind: "pipette" }, tubeA); });
     var dispBtn = btn("Dispense into Tube B (button)", function () { tubeB._handler({ kind: "pipette" }, tubeB); });
@@ -356,7 +380,9 @@
     };
     function refresh() {
       $(".vol-val", dial).textContent = s.vol + " µL";
-      if (s.tip) pipette.innerHTML = "🔬 Pipette — tip fitted ✓ (volume " + s.vol + " µL)" + (s.drawn ? " — sample drawn (" + s.vol + " µL)" : "");
+      var win = pipette.querySelector(".pipette-window");
+      if (win) win.textContent = s.vol + " µL";
+      if (s.tip) zoneStatus(pipette, "Tip fitted ✓ — volume " + s.vol + " µL" + (s.drawn ? " — sample drawn (" + s.vol + " µL)" : ""));
     }
     function finishPipette() {
       var err = Math.abs(s.vol - 150), score;
@@ -374,7 +400,6 @@
     refresh();
   }
 
-  // ================= 3. GEL ELECTROPHORESIS =================
   function gameGel() {
     var api = shell("🧬 Gel Electrophoresis", "Load the ladder and two samples, run the gel, stop at the right time and size the unknown band. Model: migration distance ≈ a − b·log₁₀(size in bp) — smaller fragments run further.");
     api._gameId = "gel";
@@ -382,8 +407,10 @@
     var LADDER = [100, 250, 500, 1000];
     // migration (0-100 scale): dist = 95 - 38*log10(bp/100)... calibrate: 100bp->95, 1000bp->57, 2000bp->46
     function mig(bp) { return Math.round(95 - 38 * Math.log10(bp / 100)); }
-    var wells = {};
-    var gelView = el('<div class="pl-panel pl-mono"></div>');
+    function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
+    // --- Visual bench: gel box with wells on top and lanes running down ---
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
     var vials = [
       { kind: "ladder", label: "🧪 DNA ladder (100–1000 bp)" },
       { kind: "sample", label: "🧪 Sample X (unknown size)" },
@@ -392,19 +419,35 @@
     vials.forEach(function (v, i) {
       var item = makeItem(v.label, { kind: v.kind, well: i });
       item._well = i;
-      api.bench.appendChild(item);
+      itemsRow.appendChild(item);
     });
+    benchScene.appendChild(itemsRow);
+    var gelBox = el('<div class="gel-box" style="grid-column:1 / -1;"></div>');
+    var wellsRow = el('<div class="gel-wells"></div>');
+    var lanesRow = el('<div class="gel-lanes"></div>');
+    var gelStatus = el('<div class="gel-status">Load the three vials into the wells.</div>');
+    var wells = {};
+    var lanes = {};
     ["Well 1", "Well 2", "Well 3"].forEach(function (w, i) {
-      var z = makeZone("🕳️ " + w + " — drop a vial here", function (d) {
+      var z = makeZone(w + " — drop a vial here", function (d) {
         if (s.loaded[i]) return L.toast(w + " is already loaded.");
         s.loaded[i] = d.kind;
-        z.innerHTML = "🕳️ " + w + " — loaded: " + d.kind;
+        zoneStatus(z, "Loaded: " + d.kind);
         checkLoaded();
       });
+      z.classList.add("bench-well");
+      z.innerHTML = '<span class="pl-zone-label">🕳️ ' + w + '</span><div class="well-hole"></div><div class="zone-status">Empty — drop a vial here.</div>';
       wells[i] = z;
-      api.bench.appendChild(z);
+      wellsRow.appendChild(z);
+      var lane = el('<div class="gel-lane" data-lane="' + i + '"></div>');
+      lanes[i] = lane;
+      lanesRow.appendChild(lane);
     });
-    api.bench.appendChild(gelView);
+    gelBox.appendChild(wellsRow);
+    gelBox.appendChild(lanesRow);
+    gelBox.appendChild(gelStatus);
+    benchScene.appendChild(gelBox);
+    api.bench.appendChild(benchScene);
     var plugBtn = btn("🔌 Plug in power", function () {
       if (Object.keys(s.loaded).length < 3) return L.toast("Load all three wells first.");
       if (s.plugged) return L.toast("Power is already connected.");
@@ -443,28 +486,28 @@
       }
       drawGel();
     }
+    function bandHtml(bp, label, dim) {
+      var top = Math.round(mig(bp) * (s.stopped ? 1 : (s.running ? Math.min(1, s.t / 40) : 0)));
+      return '<div class="gel-band' + (dim ? ' dim' : '') + '" style="top:' + top + '%;"></div>' +
+        '<div class="gel-band-label" style="top:' + top + '%;">' + label + '</div>';
+    }
     function drawGel() {
-      var rows = [];
-      var frac = s.stopped ? 1 : (s.running ? Math.min(1, s.t / 40) : 0);
-      function rowFor(bp, label) {
-        var d = Math.round(mig(bp) * frac);
-        var line = label.padEnd(12, " ") + "|" + "-".repeat(Math.max(0, d)) + "█";
-        return line;
-      }
-      rows.push("Gel (top = wells, bands move down; smaller = further)");
-      if (Object.keys(s.loaded).length === 0) rows.push("(empty — load the vials)");
-      Object.keys(s.loaded).forEach(function (w) {
+      Object.keys(lanes).forEach(function (w) {
         var kind = s.loaded[w];
-        if (kind === "ladder") LADDER.forEach(function (bp) { rows.push(rowFor(bp, bp + " bp")); });
-        else if (kind === "sample") rows.push(rowFor(450, "Sample X ?"));
-        else rows.push(rowFor(700, "Control 700"));
+        var lane = lanes[w];
+        if (!kind) { lane.innerHTML = ""; return; }
+        var html = "";
+        if (kind === "ladder") LADDER.forEach(function (bp) { html += bandHtml(bp, bp + " bp"); });
+        else if (kind === "sample") html += bandHtml(450, "Sample X ?", true);
+        else html += bandHtml(700, "Control 700", true);
+        lane.innerHTML = html;
       });
-      rows.push("Run time: " + s.t + " min" + (s.stopped ? " — STOPPED" : s.running ? " — running…" : ""));
-      gelView.textContent = rows.join("\n");
+      gelStatus.textContent = "Run time: " + s.t + " min" + (s.stopped ? " — STOPPED" : s.running ? " — running…" : "") +
+        (Object.keys(s.loaded).length === 0 ? " — load the vials to see bands." : " — smaller fragments run further down.");
     }
     function showSizeQuestion() {
       if (api._asked) return; api._asked = true;
-      var q = el('<div style="margin-top:12px;"><p><strong>What size is the Sample X band?</strong> The ladder bands are 100, 250, 500 and 1000 bp. Sample X sits just below the 500 bp ladder band.</p></div>');
+      var q = el('<div class="pl-panel" style="margin-top:12px;"><p><strong>What size is the Sample X band?</strong> The ladder bands are 100, 250, 500 and 1000 bp. Sample X sits just below the 500 bp ladder band.</p></div>');
       [300, 450, 700, 1000].forEach(function (bp) {
         q.appendChild(btn(bp + " bp", function () {
           clearInterval(timer);
@@ -483,49 +526,74 @@
     drawGel();
   }
 
-  // ================= 4. SPECTROPHOTOMETER =================
   function gameSpectro() {
     var api = shell("🔬 Spectrophotometer", "Measure the concentration of a DNA sample. Model: Beer–Lambert, A = ε·c·l, with ε = 1.0 L·mol⁻¹·cm⁻¹ and path length l = 1 cm. You must blank with water first — blanking with sample zeroes out your real reading.");
     api._gameId = "spectro";
     var s = { blanked: false, blankBad: false, sampleIn: false, A: null };
     var SAMPLE_A = 0.50; // true absorbance of the sample
-    var blankZone = makeZone("💧 Blank position — drop the water cuvette here first", function (d) {
+    function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
+    function setCuvette(zone, cls) { var c = zone.querySelector(".cuvette-shape"); if (c) c.className = "cuvette-shape" + (cls ? " " + cls : ""); }
+    // --- Visual bench: instrument body with two cuvette slots + digital display ---
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
+    var waterCuv = makeItem("💧 Cuvette — water (blank)", { kind: "water" });
+    var sampleCuv = makeItem("🧪 Cuvette — DNA sample", { kind: "sample" });
+    itemsRow.appendChild(waterCuv); itemsRow.appendChild(sampleCuv);
+    benchScene.appendChild(itemsRow);
+    var specBody = el('<div class="spec-body"></div>');
+    var blankZone = makeZone("Blank slot — drop the water cuvette here first", function (d) {
       if (d.kind === "water") {
-        s.blanked = true; blankZone.innerHTML = "💧 Blanked with water ✓ (A = 0.00)";
+        s.blanked = true;
+        setCuvette(blankZone, "water");
+        zoneStatus(blankZone, "Blanked with water ✓ (A = 0.00)");
         api.setStep("Now load the sample cuvette and read its absorbance.", "The blank sets the zero — everything is measured relative to water.");
       } else if (d.kind === "sample") {
         s.blankBad = true; s.blanked = true;
-        blankZone.innerHTML = "⚠️ Blanked with SAMPLE — error! The instrument now reads the sample as zero.";
+        setCuvette(blankZone, "bad");
+        zoneStatus(blankZone, "⚠️ Blanked with SAMPLE — error! The instrument now reads the sample as zero.");
         api.setStep("You blanked with the sample. That was an error — reset and blank with water.", "Blanking with sample subtracts the sample's own absorbance from every later reading.");
       }
       refresh();
     });
-    var sampleZone = makeZone("🧪 Sample position — drop the sample cuvette here", function (d) {
-      if (d.kind !== "sample") return L.toast("That is the water cuvette — it goes in the blank position.");
+    blankZone.classList.add("bench-spec");
+    blankZone.innerHTML = '<span class="pl-zone-label">💧 Blank slot</span>' +
+      '<div class="cuvette-shape"><div class="cuvette-liquid"></div></div>' +
+      '<div class="zone-status">Empty — drop the water cuvette here first.</div>';
+    var sampleZone = makeZone("Sample slot — drop the sample cuvette here", function (d) {
+      if (d.kind !== "sample") return L.toast("That is the water cuvette — it goes in the blank slot.");
       if (!s.blanked) return L.toast("Blank with water first!");
       s.sampleIn = true;
       s.A = s.blankBad ? 0.00 : SAMPLE_A;
+      setCuvette(sampleZone, "sample");
+      zoneStatus(sampleZone, "Sample loaded ✓ — press “Read absorbance”.");
       api.setStep("Read the absorbance, then calculate the concentration.", "A = ε·c·l, so c = A ÷ (ε·l).");
       refresh();
     });
-    var waterCuv = makeItem("💧 Cuvette — water (blank)", { kind: "water" });
-    var sampleCuv = makeItem("🧪 Cuvette — DNA sample", { kind: "sample" });
-    var readout = el('<div style="font-size:1.1em;margin:10px 0;">Absorbance: — (blank first, then load the sample)</div>');
-    api.bench.appendChild(waterCuv); api.bench.appendChild(sampleCuv);
-    api.bench.appendChild(blankZone); api.bench.appendChild(sampleZone); api.bench.appendChild(readout);
+    sampleZone.classList.add("bench-spec");
+    sampleZone.innerHTML = '<span class="pl-zone-label">🧪 Sample slot</span>' +
+      '<div class="cuvette-shape"><div class="cuvette-liquid"></div></div>' +
+      '<div class="zone-status">Empty — drop the sample cuvette here.</div>';
+    specBody.appendChild(blankZone); specBody.appendChild(sampleZone);
+    benchScene.appendChild(specBody);
+    var readout = el('<div class="pl-readout">Absorbance: — (blank first, then load the sample)</div>');
+    var display = el('<div class="spec-display" style="grid-column:1 / -1;">A₂₆₀ = — — —</div>');
+    benchScene.appendChild(readout);
+    benchScene.appendChild(display);
+    api.bench.appendChild(benchScene);
     var blankBtn = btn("Blank with water (button)", function () { blankZone._handler({ kind: "water" }, blankZone); });
     var loadBtn = btn("Load sample (button)", function () { sampleZone._handler({ kind: "sample" }, sampleZone); });
     var readBtn = btn("📖 Read absorbance", function () {
       if (!s.sampleIn) return L.toast("Load the sample cuvette first.");
       readout.innerHTML = "Absorbance at 260 nm: <strong>A = " + s.A.toFixed(2) + "</strong>" +
         (s.blankBad ? " (wrong — you blanked with the sample, so the true 0.50 reads as 0.00)" : "");
+      display.textContent = "A₂₆₀ = " + s.A.toFixed(2);
       api.setStep("Calculate c = A ÷ (ε·l) = " + s.A.toFixed(2) + " ÷ (1.0 × 1) and enter it below.", "ε = 1.0 L·mol⁻¹·cm⁻¹, l = 1 cm.");
       showCalc();
     });
     var resetBtn = btn("↺ Reset instrument", function () { gameSpectro(); });
     api.controls.appendChild(blankBtn); api.controls.appendChild(loadBtn); api.controls.appendChild(readBtn); api.controls.appendChild(resetBtn);
     api._showMe = function () {
-      if (!s.blanked) { highlight(waterCuv); api.hintEl.textContent = "Show me: drag the water cuvette into the blank position first — never blank with the sample."; }
+      if (!s.blanked) { highlight(waterCuv); api.hintEl.textContent = "Show me: drag the water cuvette into the blank slot first — never blank with the sample."; }
       else if (!s.sampleIn) { highlight(sampleCuv); api.hintEl.textContent = "Show me: now load the sample cuvette."; }
       else { highlight(readBtn); api.hintEl.textContent = "Show me: read the absorbance, then use c = A ÷ (ε·l)."; }
     };
@@ -534,7 +602,7 @@
     }
     function showCalc() {
       if (api._asked) return; api._asked = true;
-      var q = el('<div style="margin-top:12px;"><label>Concentration c (mol/L): <input type="number" step="0.01" class="conc-in" style="width:100px;padding:6px;"> mol/L</label> ' +
+      var q = el('<div class="pl-panel" style="margin-top:12px;"><label>Concentration c (mol/L): <input type="number" step="0.01" class="conc-in" style="width:100px;padding:6px;"> mol/L</label> ' +
         '<span class="muted">Working: c = A ÷ (ε·l) = ' + s.A.toFixed(2) + ' ÷ (1.0 × 1 cm)</span></div>');
       q.appendChild(btn("Check answer", function () {
         var v = parseFloat($(".conc-in", q).value);
@@ -552,7 +620,7 @@
       }, "primary"));
       api.bench.appendChild(q);
     }
-    api.setStep("Blank the instrument: drag the water cuvette into the blank position.", "The blank (water) sets absorbance to zero. Blanking with the sample would erase your real signal.");
+    api.setStep("Blank the instrument: drag the water cuvette into the blank slot.", "The blank (water) sets absorbance to zero. Blanking with the sample would erase your real signal.");
     refresh();
   }
 
@@ -565,13 +633,19 @@
     var ORDER = ["violet", "iodine", "decolor", "safranin"];
     var s = { step: 0, rinsed: true, decolorSec: null, decolorState: null, viewed: false };
     var stepNames = { violet: "Crystal violet (primary stain)", iodine: "Iodine (mordant)", decolor: "Decolorizer (alcohol)", safranin: "Safranin (counterstain)" };
-    var slide = makeZone("🔬 Slide — drop reagents here in order (rinse between steps)", function (d) {
+    function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
+    function setSlide(smearCls, statusText) {
+      var smear = slide.querySelector(".slide-smear");
+      if (smear) smear.className = "slide-smear" + (smearCls ? " " + smearCls : "");
+      zoneStatus(slide, statusText);
+    }
+    var slide = makeZone("Slide — drop reagents here in order (rinse between steps)", function (d) {
       if (!d || !d.kind) return;
       if (s.step >= ORDER.length) return L.toast("Staining is done — take the slide to the microscope.");
       var expect = ORDER[s.step];
       if (d.kind === "rinse") {
         s.rinsed = true;
-        slide.innerHTML = "🔬 Slide — rinsed ✓. Next: " + stepNames[expect];
+        setSlide(null, "Rinsed ✓ — next: " + stepNames[expect] + ".");
         api.setStep("Next: apply " + stepNames[expect] + ".", "Rinse between every reagent so stains do not mix on the slide.");
         return;
       }
@@ -586,13 +660,17 @@
       }
       if (d.kind === "decolor") { startDecolor(); return; }
       s.rinsed = false; s.step++;
-      slide.innerHTML = "🔬 Slide — " + stepNames[d.kind] + " applied ✓. Rinse, then continue.";
+      setSlide(d.kind, stepNames[d.kind] + " applied ✓ — rinse, then continue.");
       if (s.step >= ORDER.length) {
         api.setStep("Staining done. Drag the slide to the microscope, focus, and call it.", "The stain is complete — now look at the cells.");
       } else {
         api.setStep("Rinse the slide, then apply " + stepNames[ORDER[s.step]] + ".", "Rinse between every reagent.");
       }
     });
+    slide.classList.add("bench-slide");
+    slide.innerHTML = '<span class="pl-zone-label">🔬 Slide</span>' +
+      '<div class="slide-shape"><div class="slide-smear"></div></div>' +
+      '<div class="zone-status">Clean slide — apply Crystal violet first.</div>';
     var reagents = [
       { kind: "violet", label: "🟣 Crystal violet" },
       { kind: "iodine", label: "🟤 Iodine" },
@@ -600,19 +678,30 @@
       { kind: "safranin", label: "🔴 Safranin" },
       { kind: "rinse", label: "💧 Rinse (water)" }
     ];
-    reagents.forEach(function (r) { api.bench.appendChild(makeItem(r.label, { kind: r.kind })); });
-    api.bench.appendChild(slide);
-    var scope = makeZone("🔬 Microscope — drag the finished slide here", function (d) {
+    // --- Visual bench: reagent bottles, stained slide, microscope ---
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
+    reagents.forEach(function (r) { itemsRow.appendChild(makeItem(r.label, { kind: r.kind })); });
+    var slideItem = makeItem("🔬 Stained slide", { kind: "slide" });
+    itemsRow.appendChild(slideItem);
+    benchScene.appendChild(itemsRow);
+    benchScene.appendChild(slide);
+    var scope = makeZone("Microscope — drag the finished slide here", function (d) {
       if (d.kind !== "slide") return L.toast("Drag the slide to the microscope.");
       if (s.step < ORDER.length) return L.toast("Finish staining first.");
       s.viewed = true;
+      zoneStatus(scope, "Slide loaded — focus until the cells are sharp.");
       api.setStep("Focus the microscope, then make your call.", "Use the focus slider until the cells are sharp.");
       showMicroscope();
     });
-    var slideItem = makeItem("🔬 Stained slide", { kind: "slide" });
-    api.bench.appendChild(slideItem); api.bench.appendChild(scope);
-    var timerBar = el('<div style="margin:10px 0;display:none;"><div style="height:14px;background:#1a2f3d;border-radius:7px;overflow:hidden;"><div class="decol-fill" style="height:100%;width:100%;background:#e74c3c;"></div></div><p class="muted decol-text"></p></div>');
-    api.bench.appendChild(timerBar);
+    scope.classList.add("bench-scope");
+    scope.innerHTML = '<span class="pl-zone-label">🔬 Microscope</span>' +
+      '<div class="scope-shape"><div class="scope-eye"></div><div class="scope-body"></div><div class="scope-view">1000×</div><div class="scope-stage"></div><div class="scope-base"></div></div>' +
+      '<div class="zone-status">Drag the finished slide here.</div>';
+    benchScene.appendChild(scope);
+    var timerBar = el('<div style="grid-column:1 / -1;margin:10px 0;display:none;"><div style="height:14px;background:#1a2f3d;border-radius:7px;overflow:hidden;"><div class="decol-fill" style="height:100%;width:100%;background:#e74c3c;"></div></div><p class="muted decol-text"></p></div>');
+    benchScene.appendChild(timerBar);
+    api.bench.appendChild(benchScene);
     var decolTimer = null, decolStart = 0;
     function startDecolor() {
       timerBar.style.display = "block";
@@ -640,7 +729,7 @@
       if (api._decolStopBtn) { api._decolStopBtn.remove(); api._decolStopBtn = null; }
       timerBar.style.display = "none";
       s.rinsed = false; s.step++;
-      slide.innerHTML = "🔬 Slide — decolorized for " + sec.toFixed(1) + " s (" + s.decolorState + "). Rinse, then safranin.";
+      setSlide("decolor", "Decolorized for " + sec.toFixed(1) + " s (" + s.decolorState + ") — rinse, then safranin.");
       api.setStep("Rinse the slide, then apply Safranin.", timedOut ? "It ran the full 10 s — that is too long for a Gram-positive unknown." : "Decolorizer stopped at " + sec.toFixed(1) + " s.");
       L.toast("Decolorizer stopped at " + sec.toFixed(1) + " s (" + s.decolorState + ").");
     }
@@ -707,9 +796,14 @@
       { kind: "template", label: "Template DNA", vol: "1.0 µL" },
       { kind: "water", label: "Nuclease-free water", vol: "to 25 µL" }
     ];
-    var checkEl = el('<div class="pl-panel"><strong>Live checklist</strong><ul class="pcr-check"></ul><p class="muted pcr-vol-warn"></p></div>');
-    api.bench.appendChild(checkEl);
-    var tube = makeZone("🧪 PCR tube — drop components here", function (d) {
+    function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
+    var checkEl = el('<div class="pl-panel" style="grid-column:1 / -1;"><strong>Live checklist</strong><ul class="pcr-check"></ul><p class="muted pcr-vol-warn"></p></div>');
+    // --- Visual bench: filling PCR tube, thermal cycler, result gel ---
+    var benchScene = el('<div class="bench-scene"></div>');
+    benchScene.appendChild(checkEl);
+    var itemsRow = el('<div class="bench-items"></div>');
+    benchScene.appendChild(itemsRow);
+    var tube = makeZone("PCR tube — drop components here", function (d) {
       if (s.added[d.kind]) return L.toast("Already added.");
       if (d.kind === "fprimer" || d.kind === "rprimer") {
         if (s.primerVol === null) {
@@ -721,25 +815,39 @@
         }
       }
       s.added[d.kind] = true;
-      tube.innerHTML = "🧪 PCR tube — " + Object.keys(s.added).length + " of 5 components added";
+      var liq = tube.querySelector(".pcr-tube-liquid");
+      if (liq) liq.style.height = (Object.keys(s.added).length / 5 * 100) + "%";
+      zoneStatus(tube, Object.keys(s.added).length + " of 5 components added — " + Object.keys(s.added).join(", ") + ".");
       refreshCheck();
       if (Object.keys(s.added).length === 5) api.setStep("All components in. Load the tube into the thermal cycler.", "Check the checklist — any volume warnings?");
       else api.setStep("Keep adding components — " + (5 - Object.keys(s.added).length) + " left.", "Master mix, both primers, template and water.");
     });
-    COMP.forEach(function (c) { api.bench.appendChild(makeItem("🧪 " + c.label + " (" + c.vol + ")", { kind: c.kind })); });
-    api.bench.appendChild(tube);
-    var cycler = makeZone("🔥 Thermal cycler — drop the PCR tube here to load it", function (d) {
+    tube.classList.add("bench-pcr-tube");
+    tube.innerHTML = '<span class="pl-zone-label">🧪 PCR tube (25 µL)</span>' +
+      '<div class="pcr-tube-cap"></div><div class="pcr-tube-shape"><div class="pcr-tube-liquid"></div></div>' +
+      '<div class="zone-status">Empty — drop components here.</div>';
+    COMP.forEach(function (c) { itemsRow.appendChild(makeItem("🧪 " + c.label + " (" + c.vol + ")", { kind: c.kind })); });
+    benchScene.appendChild(tube);
+    var cycler = makeZone("Thermal cycler — drop the PCR tube here to load it", function (d) {
       if (d.kind !== "tube") return L.toast("Drag the PCR tube to the cycler.");
       if (Object.keys(s.added).length < 5) return L.toast("Add all 5 components first — check the checklist.");
       s.loaded = true;
-      cycler.innerHTML = "🔥 Thermal cycler — tube loaded ✓";
+      var disp = cycler.querySelector(".cycler-display");
+      if (disp) disp.textContent = "Tube loaded ✓ — ready to run";
+      zoneStatus(cycler, "Tube loaded ✓ — run 30 cycles.");
       api.setStep("Run 30 cycles: 95 °C denature, 58 °C anneal, 72 °C extend.", "Annealing at 58 °C is where the primers bind the template.");
       showRun();
     });
+    cycler.classList.add("bench-cycler");
+    cycler.innerHTML = '<span class="pl-zone-label">🔥 Thermal cycler</span>' +
+      '<div class="cycler-box"><div class="cycler-lid"></div><div class="cycler-display">Idle — load a tube</div></div>' +
+      '<div class="zone-status">Empty — drop the assembled PCR tube here.</div>';
     var tubeItem = makeItem("🧪 PCR tube (assembled)", { kind: "tube" });
-    api.bench.appendChild(tubeItem); api.bench.appendChild(cycler);
-    var gelView = el('<div class="pl-panel pl-mono" style="display:none;"></div>');
-    api.bench.appendChild(gelView);
+    itemsRow.appendChild(tubeItem);
+    benchScene.appendChild(cycler);
+    var gelView = el('<div class="gel-box" style="grid-column:1 / -1;display:none;"><div class="gel-lanes"><div class="gel-lane" style="max-width:220px;margin:0 auto;"></div></div><div class="gel-status">Gel result will appear here after the run.</div></div>');
+    benchScene.appendChild(gelView);
+    api.bench.appendChild(benchScene);
     function refreshCheck() {
       var ul = $(".pcr-check", checkEl);
       ul.innerHTML = COMP.map(function (c) {
@@ -769,10 +877,13 @@
         var iv = regTimer(setInterval(function () {
           n++;
           st.textContent = "Cycle " + n + " / 30 — 95 °C → 58 °C → 72 °C…";
+          var disp = cycler.querySelector(".cycler-display");
+          if (disp) disp.textContent = "Cycle " + n + " / 30 — 95 °C → 58 °C → 72 °C";
           if (n >= 30) {
             clearInterval(iv);
             s.ran = true;
             st.textContent = "Done — 30 cycles complete.";
+            if (disp) disp.textContent = "Done — 30 cycles complete ✓";
             showGel();
           }
         }, 120));
@@ -785,24 +896,28 @@
       if (!s.added.template) missing.push("template DNA");
       if (!s.added.fprimer || !s.added.rprimer) missing.push("primer(s)");
       if (!s.added.master) missing.push("master mix");
-      var lines = ["Gel result (expected product: 450 bp):"];
+      var lane = gelView.querySelector(".gel-lane");
+      var status = gelView.querySelector(".gel-status");
+      function band(topPct, label, dim) {
+        return '<div class="gel-band' + (dim ? ' dim' : '') + '" style="top:' + topPct + '%;"></div>' +
+          '<div class="gel-band-label" style="top:' + topPct + '%;">' + label + '</div>';
+      }
       if (missing.length) {
-        lines.push("(no band — missing: " + missing.join(", ") + ". No complete reaction, no product.)");
-        gelView.textContent = lines.join("\n");
+        lane.innerHTML = "";
+        status.textContent = "No band — missing: " + missing.join(", ") + ". No complete reaction, no product.";
         finish(api, "PCR Setup", 40,
           "No band on the gel. You left out " + missing.join(", ") + " — PCR needs template, both primers, Taq/dNTPs (master mix) and water. Without any one of them there is nothing to amplify, so no 450 bp product appears.");
         return;
       }
       if (s.primerVol > 1) {
-        lines.push("450 bp  |----█  (faint product)");
-        lines.push("<50 bp  |--------------------------------█  (strong primer-dimer band)");
-        gelView.textContent = lines.join("\n");
+        lane.innerHTML = band(45, "450 bp (faint)") + band(92, "<50 bp primer-dimer");
+        status.textContent = "Faint 450 bp product + strong low primer-dimer band.";
         finish(api, "PCR Setup", 55,
           "The gel shows a faint 450 bp product plus a strong low band (<50 bp) — primer-dimer. You used " + s.primerVol + " µL of each primer, far above the standard 0.5 µL; excess primer binds itself instead of the template. With 0.5 µL primers you would get a single clean 450 bp band.");
         return;
       }
-      lines.push("450 bp  |------------█  (single bright band ✓)");
-      gelView.textContent = lines.join("\n");
+      lane.innerHTML = band(45, "450 bp ✓");
+      status.textContent = "Single bright band at 450 bp ✓";
       finish(api, "PCR Setup", 100,
         "Single bright band at 450 bp — a clean PCR. All five components were present at sensible volumes, and 30 cycles (95 °C denature, 58 °C anneal, 72 °C extend) amplified the template. Ideal-efficiency model: copies ≈ N₀ × 2³⁰.");
     }
@@ -815,7 +930,6 @@
     refreshCheck();
   }
 
-  // ================= 7. DNA EXTRACTION =================
   function gameExtraction() {
     var api = shell("🧬 DNA Extraction", "Extract DNA from cells, step by step. Choices matter: skipping the wash leaves contaminants, skipping RNase leaves RNA, and eluting into the wrong tube loses most of your DNA. Model: pure DNA has A260/A280 ≈ 1.8.");
     api._gameId = "extraction";
@@ -830,21 +944,52 @@
       { id: "elute", label: "8. Elute", desc: "Add elution buffer and spin the DNA off the column." }
     ];
     var s = { i: 0, skippedRnase: false, skippedWash: false, elutedIntoWaste: false, done: false };
-    var stepList = el('<div style="margin:10px 0;"></div>');
+    function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
+    // --- Visual bench: sample tube, 8 stations in order, spin column, step pipeline ---
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
+    var sampleTube = makeItem("🧪 Sample tube (cells)", { kind: "sample" });
+    itemsRow.appendChild(sampleTube);
+    benchScene.appendChild(itemsRow);
+    var stations = [];
+    STEPS.forEach(function (st, idx) {
+      var z = makeZone(st.label + " — drop the sample tube here", function (d) {
+        if (!d || d.kind !== "sample") return L.toast("Drag the sample tube onto the station.");
+        if (s.done) return L.toast("Extraction is finished — see your A260/A280 result below.");
+        if (idx !== s.i) return L.toast("Not yet — next is “" + STEPS[s.i].label + "”. Do the steps in order.");
+        doStep(false);
+      });
+      z.classList.add("bench-station");
+      z.innerHTML = '<span class="pl-zone-label">' + st.label + '</span>' +
+        '<div class="zone-status">' + (idx === 0 ? "Current — drop the sample tube here." : "Waiting…") + '</div>';
+      stations.push(z);
+      benchScene.appendChild(z);
+    });
+    var column = el('<div class="pl-panel" style="grid-column:1 / -1;text-align:center;"><strong>Spin column</strong>' +
+      '<div class="ext-column"><div class="ext-col-body"></div><div class="ext-col-tip"></div><div class="ext-col-tube"></div></div>' +
+      '<p class="muted">DNA binds the silica column; liquid spins through into the collection tube below.</p></div>');
+    benchScene.appendChild(column);
+    var stepList = el('<div class="ext-steps" style="grid-column:1 / -1;"></div>');
+    benchScene.appendChild(stepList);
+    api.bench.appendChild(benchScene);
     function drawSteps() {
       stepList.innerHTML = STEPS.map(function (st, idx) {
-        var mark = idx < s.i ? "✅" : idx === s.i ? "👉" : "⬜";
-        return "<div>" + mark + " " + st.label + "</div>";
+        var cls = idx < s.i ? "done" : idx === s.i ? "current" : "";
+        return '<div class="ext-step ' + cls + '">' + st.label + '</div>';
       }).join("");
+      stations.forEach(function (z, idx) {
+        if (idx < s.i) zoneStatus(z, "Done ✓");
+        else if (idx === s.i) zoneStatus(z, "Current — drop the sample tube here.");
+        else zoneStatus(z, "Waiting…");
+      });
     }
-    api.bench.appendChild(stepList);
     var actionBtn = btn("Do next step", function () { doStep(false); }, "primary");
     var skipBtn = btn("Skip this step", function () { doStep(true); });
     api.controls.appendChild(actionBtn); api.controls.appendChild(skipBtn);
     api._showMe = function () {
       if (s.done) return;
       var st = STEPS[s.i];
-      api.hintEl.textContent = "Show me: next is “" + st.label + "” — " + st.desc + (st.id === "rnase" ? " You can skip it, but the A260/A280 will show it." : st.id === "transfer" ? " Always move to a FRESH tube before eluting." : "");
+      api.hintEl.textContent = "Show me: next is “" + st.label + "” — " + st.desc + (st.id === "rnase" ? " You can skip it, but the A260/A280 will show it." : st.id === "transfer" ? " Always move to a FRESH tube before eluting." : "") + " Drag the sample tube onto that station, or press “Do next step”.";
     };
     function doStep(skip) {
       if (s.done) return;
@@ -866,7 +1011,7 @@
     }
     function showEluteChoice() {
       if (api._eluteQ) return; api._eluteQ = true;
-      var q = el('<div style="margin-top:10px;"><strong>Elute into which tube?</strong> </div>');
+      var q = el('<div class="pl-panel" style="margin-top:10px;"><strong>Elute into which tube?</strong> </div>');
       q.appendChild(btn("Fresh clean tube ✓", function () {
         s.elutedIntoWaste = !!s.skippedTransfer;
         api._eluteQ = false; q.remove(); s.i++; finishExtraction();
@@ -875,7 +1020,7 @@
         s.elutedIntoWaste = true;
         api._eluteQ = false; q.remove(); s.i++; finishExtraction();
       }));
-      api.bench.appendChild(q);
+      benchScene.appendChild(q);
       api.setStep("Choose the elution tube carefully.", "The collection tube contains flow-through waste. Eluting into it mixes your DNA back with waste — most of it is lost.");
     }
     function finishExtraction() {
