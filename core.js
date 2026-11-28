@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '1.3.3';
+window.LABORA_VERSION = '1.3.4';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -50,7 +50,7 @@ function init(){
  document.getElementById('mode-expert').onclick=()=>setMode('expert');
  setMode(state.mode||'beginner',true);
  const hc=document.getElementById('home-cards');
- if(hc){hc.innerHTML=[['Play Lab','7 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyse','Gel Scan + R Code Lab','analyse']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
+ if(hc){hc.innerHTML=[['Play Lab','7 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyze','Gel Scan + R Code Lab','analyse']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
  hc.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.nav)));}
  if(window.LaboraPlay)LaboraPlay.render(); if(window.LaboraInstruments)LaboraInstruments.render();
  if(window.LaboraExperiments)LaboraExperiments.render(); if(window.LaboraAnalyse)LaboraAnalyse.render();

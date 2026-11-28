@@ -10,7 +10,7 @@
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1.3.3">
+<link rel="stylesheet" href="styles.css?v=1.3.4">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
 </head>
 <body>
@@ -28,7 +28,7 @@
   <div class="nav-group"><span>Start</span><button data-nav="home">Home</button><button data-nav="play">Play Lab</button></div>
   <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button></div>
   <div class="nav-group"><span>Learn</span><button data-nav="learn">Learn</button></div>
-  <div class="nav-group"><span>Analyse</span><button data-nav="analyse">Analyse</button></div>
+  <div class="nav-group"><span>Analyze</span><button data-nav="analyse">Analyze</button></div>
   <div class="nav-group"><span>My work</span><button data-nav="work">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
   <div class="nav-group"><span>More</span><button data-nav="more">Lab AI</button><button data-nav="more">Manuals</button></div>
 </nav>
@@ -37,7 +37,7 @@
 <section id="sec-home" class="page active">
   <div class="hero">
     <h1>Don't just study science.<br><span>Experience it.</span></h1>
-    <p>Enter a virtual lab, play real bench skills as drag-and-drop games, run guided MBG experiments, analyse a real gel photo, and run R in your browser — no lab coat required.</p>
+    <p>Enter a virtual lab, play real bench skills as drag-and-drop games, run guided MBG experiments, analyze a real gel photo, and run R in your browser — no lab coat required.</p>
     <div class="hero-cta"><button class="btn primary" data-nav="play">Start a lab →</button><button class="btn" data-nav="lab">Enter Laboratory</button></div>
     <div id="next-up" class="next-up">No sessions scheduled yet — add one in Calendar.</div>
   </div>
@@ -59,7 +59,7 @@
   <h2>Check your understanding</h2><div id="quiz" class="stage"></div>
 </section>
 
-<section id="sec-analyse" class="page"><h1>Analyse your results</h1>
+<section id="sec-analyse" class="page"><h1>Analyze your results</h1>
   <h2>Gel Scan Analysis</h2><div id="gel-scan" class="stage"></div>
   <h2>R Code Lab</h2><div id="r-lab" class="stage"></div>
 </section>
@@ -77,7 +77,7 @@
   <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for molecular biology and genetics students. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
 </section>
 </main>
-<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v1.3.3 — 2026-11-28</span></p></footer>
+<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v1.3.4 — 2026-11-28</span></p></footer>
 <div id="toast" role="status"></div>
 <div id="auth-modal" class="auth-modal" style="display:none" role="dialog" aria-label="Account">
   <div class="auth-box">
@@ -85,13 +85,13 @@
     <div id="auth-body"></div>
   </div>
 </div>
-<script src="core.js?v=1.3.3"></script>
-<script src="auth.js?v=1.3.3"></script>
-<script src="playlab.js?v=1.3.3"></script>
-<script src="instruments.js?v=1.3.3"></script>
-<script src="experiments.js?v=1.3.3"></script>
-<script src="analyse.js?v=1.3.3"></script>
-<script src="work.js?v=1.3.3"></script>
+<script src="core.js?v=1.3.4"></script>
+<script src="auth.js?v=1.3.4"></script>
+<script src="playlab.js?v=1.3.4"></script>
+<script src="instruments.js?v=1.3.4"></script>
+<script src="experiments.js?v=1.3.4"></script>
+<script src="analyse.js?v=1.3.4"></script>
+<script src="work.js?v=1.3.4"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });
