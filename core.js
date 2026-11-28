@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '1.3.4';
+window.LABORA_VERSION = '1.3.5';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -29,6 +29,9 @@ function addXP(n){state.xp+=n;save();toast(`+${n} XP`);}
 function saveNote(title,body){state.notes.unshift({title,body,date:new Date().toISOString()});save();toast('Saved to Notebook');if(window.LaboraWork)LaboraWork.render();}
 function el(html){const d=document.createElement('div');d.innerHTML=html.trim();return d.firstElementChild;}
 function show(sec,sub){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));const s=document.getElementById('sec-'+sec);if(s)s.classList.add('active');window.scrollTo(0,0);
+ // Self-heal: if Learn/Analyze content never rendered (init interrupted
+ // or a module failed), render it now instead of showing empty headings.
+ if(sec==='analyse'||sec==='learn'){try{var m=window.LaboraAnalyse;var empty=['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz'].some(function(sel){var h=document.querySelector(sel);return h&&!h.innerHTML.trim();});if(m&&m.render&&empty)m.render();}catch(e){console.error('Labora: Analyse re-render failed',e);}}
  // data-sub="calendar"/"profile" (and the home "Open Calendar" button):
  // land on that section instead of the top of the My work page.
  if(sub){const t=document.getElementById(sub);if(t)setTimeout(()=>t.scrollIntoView({behavior:'smooth',block:'start'}),30);}}
@@ -52,9 +55,13 @@ function init(){
  const hc=document.getElementById('home-cards');
  if(hc){hc.innerHTML=[['Play Lab','7 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyze','Gel Scan + R Code Lab','analyse']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
  hc.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.nav)));}
- if(window.LaboraPlay)LaboraPlay.render(); if(window.LaboraInstruments)LaboraInstruments.render();
- if(window.LaboraExperiments)LaboraExperiments.render(); if(window.LaboraAnalyse)LaboraAnalyse.render();
- if(window.LaboraWork)LaboraWork.render();
+ // Render each module in isolation: one module throwing must never blank
+ // out the rest (that is how Learn + Analyze both ended up empty on a
+ // real user's browser while working in a fresh one). Errors are logged
+ // to the console instead of stopping init.
+ [['LaboraPlay','render'],['LaboraInstruments','render'],['LaboraExperiments','render'],['LaboraAnalyse','render'],['LaboraWork','render']].forEach(function(pair){
+   try{var m=window[pair[0]];if(m&&m[pair[1]])m[pair[1]]();}catch(e){console.error('Labora: '+pair[0]+'.'+pair[1]+' failed',e);}
+ });
 }
 function setMode(m,silent){state.mode=m;save();document.getElementById('mode-beginner').classList.toggle('active',m==='beginner');document.getElementById('mode-expert').classList.toggle('active',m==='expert');document.body.dataset.mode=m;if(!silent)toast(m==='beginner'?'Beginner mode — simple, guided':'Experienced mode — full tools');}
 window.Labora={state,save,toast,addXP,saveNote,el,show,makeDraggable,dropZone,init,renderXP,setMode,applyServerState};
