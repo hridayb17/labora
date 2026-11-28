@@ -503,6 +503,7 @@
       '<div class="row" style="margin-top:10px">' +
         '<button class="btn primary" id="r-start" type="button">Start R</button>' +
         '<button class="btn" id="r-run" type="button" disabled>Run code</button>' +
+        '<button class="btn" id="r-test" type="button" disabled>Try 1 + 1</button>' +
         '<button class="btn" id="r-cancel" type="button" disabled>Cancel</button>' +
         '<span class="muted" id="r-status">R is not loaded yet.</span>' +
       '</div>' +
@@ -530,25 +531,28 @@
       if (rLab.loaded || rLab.loading) return;
       rLab.loading = true;
       startBtn.disabled = true;
-      status.textContent = 'Loading R (WebR, ~30 MB)… this can take a minute on a slow connection.';
-      out.textContent = 'Loading WebR from https://webr.r-wasm.org …';
+      status.textContent = 'Loading R (WebR 0.6.1, ~30 MB)… this can take a minute on a slow connection.';
+      out.textContent = 'Loading WebR 0.6.1 from https://webr.r-wasm.org …';
       // Dynamic import: WebR is only fetched when the user asks for it.
-      import('https://webr.r-wasm.org/latest/webr.mjs').then(function (mod) {
+      // Pinned to v0.6.1 (not "latest") so a future WebR release cannot
+      // silently change the API under us again.
+      import('https://webr.r-wasm.org/v0.6.1/webr.mjs').then(function (mod) {
         var WebR = mod.WebR;
         var webR = new WebR();
         return webR.init().then(function () { return webR; });
       }).then(function (webR) {
         rLab.webR = webR; rLab.loaded = true; rLab.loading = false;
         status.textContent = 'R is ready.';
-        out.textContent = 'R loaded. Press "Run code" to execute the code above.';
+        out.textContent = 'R loaded. Press "Run code" to execute the code above, or "Try 1 + 1" for a quick check that R works.';
         runBtn.disabled = false;
+        testBtn.disabled = false;
         startBtn.textContent = 'R loaded ✓';
         L.toast('R is ready');
       }).catch(function (err) {
         rLab.loading = false;
         startBtn.disabled = false;
         status.textContent = 'R could not be loaded.';
-        out.textContent = 'Could not load R (WebR) from https://webr.r-wasm.org — ' +
+        out.textContent = 'Could not load R (WebR 0.6.1) from https://webr.r-wasm.org — ' +
           'check your internet connection and try again. ' +
           'The templates and explanations above still work as study material, and you can paste the code into R or RStudio on your own computer.\n\n' +
           'Technical detail: ' + (err && err.message ? err.message : String(err));
@@ -556,72 +560,115 @@
     });
 
     var cancelBtn = $('#r-cancel', host);
+    var testBtn = $('#r-test', host);
     var runToken = 0; // increments on cancel/timeout so a late result is ignored
 
-    runBtn.addEventListener('click', function () {
+    function setRunning(running) {
+      runBtn.disabled = running;
+      testBtn.disabled = running;
+      cancelBtn.disabled = !running;
+      if (!running) status.textContent = 'R is ready.';
+    }
+
+    // Run R code and show its output. Shared by "Run code" and "Try 1 + 1".
+    function runCode(code, label) {
       if (!rLab.loaded || !rLab.webR) {
         out.textContent = 'R is not loaded yet — press "Start R" first.';
         return;
       }
-      var code = codeBox.value;
       if (!code.trim()) { out.textContent = 'Nothing to run — the code box is empty.'; return; }
-      runBtn.disabled = true;
-      cancelBtn.disabled = false;
-      out.textContent = 'Running…';
       var webR = rLab.webR;
       var token = ++runToken;
       var finished = false;
       var shelterRef = null;
+      var startedAt = Date.now();
+      setRunning(true);
+      status.textContent = 'Running…';
+      out.textContent = 'Running ' + (label || 'your code') + '…';
+      var ticker = setInterval(function () {
+        if (finished) return;
+        status.textContent = 'Running… (' + Math.round((Date.now() - startedAt) / 1000) + ' s)';
+      }, 1000);
       var timer = setTimeout(function () {
-        // WebR runs R on the same thread, so a long run cannot be truly
-        // interrupted — but the UI must never hang forever with Run disabled.
         if (finished) return;
         finished = true;
         runToken++;
+        clearInterval(ticker);
+        try { webR.interrupt(); } catch (_) { /* best effort */ }
+        setRunning(false);
+        status.textContent = 'Timed out after 60 seconds.';
         out.textContent = 'Timed out after 60 seconds — the code did not finish. ' +
           'It may be stuck (e.g. waiting for input, or a very slow calculation). ' +
           'Try running a smaller piece of code, or reload the page and press "Start R" again. ' +
           'Your code is still in the box above.';
-        runBtn.disabled = false;
-        cancelBtn.disabled = true;
-        if (shelterRef) { try { shelterRef.destroy(); } catch (_) { /* best effort */ } }
+        if (shelterRef) { try { shelterRef.purge(); } catch (_) { /* best effort */ } }
       }, 60000);
       function done() {
         clearTimeout(timer);
+        clearInterval(ticker);
         if (finished) return;
         finished = true;
-        runBtn.disabled = false;
-        cancelBtn.disabled = true;
+        setRunning(false);
       }
       cancelBtn.onclick = function () {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
+        clearInterval(ticker);
         runToken++;
+        try { webR.interrupt(); } catch (_) { /* best effort */ }
+        setRunning(false);
+        status.textContent = 'Run cancelled.';
         out.textContent = 'Run cancelled. Your code is still in the box above — edit it and press "Run code" to try again.';
-        runBtn.disabled = false;
-        cancelBtn.disabled = true;
-        if (shelterRef) { try { shelterRef.destroy(); } catch (_) { /* best effort */ } }
+        if (shelterRef) { try { shelterRef.purge(); } catch (_) { /* best effort */ } }
       };
-      webR.newShelter().then(function (shelter) {
-        shelterRef = shelter;
-        if (token !== runToken) { try { shelter.destroy(); } catch (_) {} return null; }
-        return shelter.captureR(code, { withAutoprint: true }).then(function (result) {
-          return shelter.destroy().then(function () { return result; });
-        });
-      }).then(function (result) {
-        if (token !== runToken || !result) return; // cancelled / timed out: ignore the late result
-        var lines = [];
-        (result.output || []).forEach(function (item) {
-          if (item && item.data) lines.push(item.data);
-        });
-        out.textContent = lines.join('').trim() || '(No output — the code ran but printed nothing.)';
-      }).catch(function (err) {
-        if (token !== runToken) return;
-        out.textContent = 'Error running your R code:\n' + (err && err.message ? err.message : String(err)) +
-          '\n\nCheck the code for typos — R is case-sensitive, and every bracket needs a matching partner.';
-      }).then(function () { done(); });
-    });
+      (async function () {
+        var shelter = null;
+        try {
+          // ROOT CAUSE of the v1.3.2 hang: the old code called
+          // webR.newShelter(), which was removed in WebR 0.5/0.6 —
+          // it throws "webR.newShelter is not a function". That throw
+          // happened inside the click handler with no try/catch, so
+          // nothing ever ran, no error was shown, and the run just sat
+          // on "Running…" until the 60 s timeout. Shelters are now
+          // created with `new webR.Shelter()` (verified against
+          // WebR 0.6.1: `1 + 1` returns `[1] 2` in milliseconds).
+          shelter = await new webR.Shelter();
+          shelterRef = shelter;
+          if (token !== runToken) { await shelter.purge(); return; }
+          var result = await shelter.captureR(code, {
+            withAutoprint: true, captureStreams: true, captureConditions: false
+          });
+          if (token !== runToken) return; // cancelled / timed out: ignore the late result
+          var lines = [];
+          (result.output || []).forEach(function (item) {
+            if (!item || item.data == null) return;
+            if (item.type === 'stderr') lines.push('Error: ' + String(item.data));
+            else lines.push(String(item.data));
+          });
+          var text = lines.join('').trim();
+          var secs = ((Date.now() - startedAt) / 1000).toFixed(1);
+          done();
+          status.textContent = 'Finished in ' + secs + ' s.';
+          out.textContent = text || '(No output — the code ran but printed nothing.)';
+        } catch (err) {
+          if (token !== runToken) return;
+          done();
+          status.textContent = 'Run failed — see the error below.';
+          out.textContent = 'Error running your R code:\n' + (err && err.message ? err.message : String(err)) +
+            '\n\nCheck the code for typos — R is case-sensitive, and every bracket needs a matching partner.';
+        } finally {
+          if (shelter) {
+            try { await shelter.purge(); }
+            catch (_) { try { await shelter.destroy(); } catch (_) { /* already gone */ } }
+          }
+          done();
+        }
+      })();
+    }
+
+    runBtn.addEventListener('click', function () { runCode(codeBox.value, 'your code'); });
+    testBtn.addEventListener('click', function () { runCode('1 + 1', 'a quick test (1 + 1)'); });
   }
 
   /* ============================================================
