@@ -8,9 +8,69 @@
 <meta property="og:title" content="Labora — Your laboratory. Anywhere.">
 <meta property="og:description" content="A virtual laboratory for molecular biology: Play Lab games, simulated instruments, guided experiments, gel analysis and R in the browser.">
 <meta property="og:type" content="website">
+<script>
+/* Labora load guard — runs before every module script. A failed module
+   used to leave its page silently blank (only static headings, no error
+   anywhere). This records script load failures and uncaught errors and
+   shows them ON the page with a Retry button, so a failure is always
+   visible and recoverable. */
+window.__laboraLoadErrors = [];
+window.__laboraScriptError = function (file) {
+  window.__laboraLoadErrors.push(file);
+  window.__laboraShowError('Could not load ' + file + ' — it may have failed to download, or an old broken copy may be cached.');
+};
+window.__laboraShowError = function (msg) {
+  var banner = document.getElementById('load-error');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'load-error';
+    banner.setAttribute('role', 'alert');
+    var main = document.querySelector('main');
+    if (main) main.insertBefore(banner, main.firstChild);
+    else document.body.insertBefore(banner, document.body.firstChild);
+  }
+  // Keep every distinct error line: a script's own error (e.g. the real
+  // throw message) must not be overwritten by the later module check.
+  var seen = [];
+  try { seen = JSON.parse(banner.getAttribute('data-msgs') || '[]'); } catch (_) { seen = []; }
+  if (seen.indexOf(msg) === -1) seen.push(msg);
+  banner.setAttribute('data-msgs', JSON.stringify(seen));
+  banner.style.display = 'block';
+  banner.innerHTML = '';
+  var t = document.createElement('strong');
+  t.textContent = 'Something didn\u2019t load properly. ';
+  banner.appendChild(t);
+  seen.forEach(function (line) {
+    var p = document.createElement('p');
+    p.style.margin = '4px 0';
+    p.textContent = line;
+    banner.appendChild(p);
+  });
+  var retry = document.createElement('button');
+  retry.type = 'button'; retry.className = 'btn primary'; retry.textContent = 'Retry loading this page';
+  retry.addEventListener('click', function () {
+    if (window.Labora && window.Labora.retryModules) window.Labora.retryModules();
+    else window.location.reload();
+  });
+  var dismiss = document.createElement('button');
+  dismiss.type = 'button'; dismiss.className = 'btn'; dismiss.textContent = 'Dismiss';
+  dismiss.addEventListener('click', function () { banner.style.display = 'none'; });
+  banner.appendChild(retry); banner.appendChild(dismiss);
+};
+window.addEventListener('error', function (ev) {
+  var msg = (ev && ev.message) ? ev.message : 'An unknown error stopped part of the page from loading.';
+  if (ev && ev.filename) msg += ' (' + String(ev.filename).split('/').pop() + ':' + (ev.lineno || '?') + ')';
+  window.__laboraShowError(msg);
+});
+window.addEventListener('unhandledrejection', function (ev) {
+  var r = ev && ev.reason;
+  var msg = (r && r.message) ? r.message : String(r || 'An unknown error stopped part of the page from loading.');
+  window.__laboraShowError(msg);
+});
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1.3.5">
+<link rel="stylesheet" href="styles.css?v=1.3.6">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
 </head>
 <body>
@@ -29,7 +89,7 @@
   <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button></div>
   <div class="nav-group"><span>Learn</span><button data-nav="learn">Learn</button></div>
   <div class="nav-group"><span>Analyze</span><button data-nav="analyse">Analyze</button></div>
-  <div class="nav-group"><span>My work</span><button data-nav="work">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
+  <div class="nav-group"><span>My work</span><button data-nav="work" data-sub="notebook">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
   <div class="nav-group"><span>More</span><button data-nav="more">Lab AI</button><button data-nav="more">Manuals</button></div>
 </nav>
 
@@ -77,7 +137,7 @@
   <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for molecular biology and genetics students. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
 </section>
 </main>
-<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v1.3.5 — 2026-11-28</span></p></footer>
+<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v1.3.6 — 2026-11-28</span></p></footer>
 <div id="toast" role="status"></div>
 <div id="auth-modal" class="auth-modal" style="display:none" role="dialog" aria-label="Account">
   <div class="auth-box">
@@ -85,13 +145,13 @@
     <div id="auth-body"></div>
   </div>
 </div>
-<script src="core.js?v=1.3.5"></script>
-<script src="auth.js?v=1.3.5"></script>
-<script src="playlab.js?v=1.3.5"></script>
-<script src="instruments.js?v=1.3.5"></script>
-<script src="experiments.js?v=1.3.5"></script>
-<script src="analyse.js?v=1.3.5"></script>
-<script src="work.js?v=1.3.5"></script>
+<script src="core.js?v=1.3.6" onerror="window.__laboraScriptError('core.js')"></script>
+<script src="auth.js?v=1.3.6" onerror="window.__laboraScriptError('auth.js')"></script>
+<script src="playlab.js?v=1.3.6" onerror="window.__laboraScriptError('playlab.js')"></script>
+<script src="instruments.js?v=1.3.6" onerror="window.__laboraScriptError('instruments.js')"></script>
+<script src="experiments.js?v=1.3.6" onerror="window.__laboraScriptError('experiments.js')"></script>
+<script src="analyse.js?v=1.3.6" onerror="window.__laboraScriptError('analyse.js')"></script>
+<script src="work.js?v=1.3.6" onerror="window.__laboraScriptError('work.js')"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });

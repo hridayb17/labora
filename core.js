@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '1.3.5';
+window.LABORA_VERSION = '1.3.6';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -18,7 +18,7 @@ if(!Array.isArray(state.events))state.events=[];
 if(!state.profile||typeof state.profile!=='object'||Array.isArray(state.profile))state.profile={};
 if(!state.progress||typeof state.progress!=='object'||Array.isArray(state.progress))state.progress={};
 if(typeof state.mode!=='string')state.mode='beginner';
-function save(){state.updatedAt=Date.now();localStorage.setItem(KEY,JSON.stringify(state)); renderXP(); if(window.LaboraAuth)LaboraAuth.scheduleSync();}
+function save(){state.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){/* storage full or blocked (e.g. private mode): keep working in memory and never let a save crash init or a click */} renderXP(); if(window.LaboraAuth)LaboraAuth.scheduleSync();}
 // Replace local state with the server copy after login (server wins on
 // conflict — see auth.js / README). Re-renders everything that reads state.
 function applyServerState(data){const clean={...def,...data};if(window.LaboraAuth)LaboraAuth._applying=true;Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,clean);save();if(window.LaboraAuth)LaboraAuth._applying=false;renderXP();if(window.LaboraWork)LaboraWork.render();if(window.Labora&&Labora.renderCalendar)Labora.renderCalendar();}
@@ -29,9 +29,19 @@ function addXP(n){state.xp+=n;save();toast(`+${n} XP`);}
 function saveNote(title,body){state.notes.unshift({title,body,date:new Date().toISOString()});save();toast('Saved to Notebook');if(window.LaboraWork)LaboraWork.render();}
 function el(html){const d=document.createElement('div');d.innerHTML=html.trim();return d.firstElementChild;}
 function show(sec,sub){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));const s=document.getElementById('sec-'+sec);if(s)s.classList.add('active');window.scrollTo(0,0);
- // Self-heal: if Learn/Analyze content never rendered (init interrupted
- // or a module failed), render it now instead of showing empty headings.
- if(sec==='analyse'||sec==='learn'){try{var m=window.LaboraAnalyse;var empty=['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz'].some(function(sel){var h=document.querySelector(sel);return h&&!h.innerHTML.trim();});if(m&&m.render&&empty)m.render();}catch(e){console.error('Labora: Analyse re-render failed',e);}}
+ // Self-heal: if a section's content never rendered (init interrupted,
+ // a module failed to load, or an old cached copy broke), re-render it
+ // now instead of showing empty headings. If the module itself is
+ // missing, say so in the page with a Retry button — never blank.
+ if(sec==='analyse'||sec==='learn'||sec==='work'){
+   try{
+     var mod=sec==='work'?MODULES[4]:MODULES[3];
+     var m=window[mod.name];
+     if(m&&m.render&&hostsEmpty(mod.hosts)){m.render();}
+     else if(!m||typeof m.render!=='function'){showModuleError(mod,moduleMissingDetail(mod));}
+     else if(hostsEmpty(mod.hosts)){showModuleError(mod,mod.name.replace('Labora','')+' did not finish loading. Press Retry to load it again.');}
+   }catch(e){console.error('Labora: re-render failed for '+sec,e);}
+ }
  // data-sub="calendar"/"profile" (and the home "Open Calendar" button):
  // land on that section instead of the top of the My work page.
  if(sub){const t=document.getElementById(sub);if(t)setTimeout(()=>t.scrollIntoView({behavior:'smooth',block:'start'}),30);}}
@@ -46,6 +56,79 @@ function dropZone(node,onDrop){node.classList.add('dropzone');
  node.addEventListener('drop',e=>{e.preventDefault();node.classList.remove('over');try{onDrop(JSON.parse(e.dataTransfer.getData('text/plain')))}catch(_){}});
  node.addEventListener('click',()=>{if(node._onTap)node._onTap();});
 }
+// ---- module health: a failed module must be VISIBLE, never silent ----
+// v1.3.5 wrapped each render in try/catch, but that only helps when the
+// module actually loaded. If a script fails to download (or the browser
+// runs a broken cached copy), window.LaboraAnalyse is simply undefined,
+// init skipped it silently, and Learn/Analyze showed only headings —
+// exactly what happened on a real user's laptop while fresh browsers
+// passed. So init now verifies every module AND its hosts, fills any
+// empty host with the real error + a Retry button, and shows a banner.
+var MODULES=[
+ {name:'LaboraPlay',file:'playlab.js',hosts:['#game-list']},
+ {name:'LaboraInstruments',file:'instruments.js',hosts:['#instrument-list']},
+ {name:'LaboraExperiments',file:'experiments.js',hosts:['#exp-list']},
+ {name:'LaboraAnalyse',file:'analyse.js',hosts:['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz']},
+ {name:'LaboraWork',file:'work.js',hosts:['#notebook','#calendar','#profile']}
+];
+function hostsEmpty(hosts){return hosts.some(function(sel){var h=document.querySelector(sel);return h&&!h.innerHTML.trim();});}
+function moduleMissingDetail(mod){
+  var seen=(window.__laboraLoadErrors||[]).indexOf(mod.file)!==-1;
+  return mod.name.replace('Labora','')+' could not load ('+mod.file+(seen?' failed to download':' did not run')+'). Your other sections still work — press Retry to load it again.';
+}
+function showModuleError(mod,detail){
+  mod.hosts.forEach(function(sel){
+    var h=document.querySelector(sel);
+    if(!h)return;
+    h.innerHTML='<p><strong>This section didn\u2019t load.</strong></p><p class="muted">'+detail+'</p><div class="row"><button type="button" class="btn primary" data-retry>Retry loading this page</button></div>';
+    h.querySelectorAll('[data-retry]').forEach(function(b){b.addEventListener('click',function(){retryModules();});});
+  });
+  if(window.__laboraShowError)window.__laboraShowError(detail);
+}
+function renderAllModules(){
+  MODULES.forEach(function(mod){
+    try{var m=window[mod.name];if(m&&m.render)m.render();}catch(e){console.error('Labora: '+mod.name+'.render failed',e);}
+  });
+}
+function checkModules(){
+  var failed=[];
+  MODULES.forEach(function(mod){
+    var m=window[mod.name];
+    var missing=!m||typeof m.render!=='function';
+    if(missing){failed.push(mod.name);showModuleError(mod,moduleMissingDetail(mod));}
+    else if(hostsEmpty(mod.hosts)){failed.push(mod.name);showModuleError(mod,mod.name.replace('Labora','')+' did not finish loading. Press Retry to load it again.');}
+  });
+  return failed;
+}
+var retrying=false;
+function retryModules(){
+  if(retrying)return; retrying=true;
+  if(window.__laboraShowError)window.__laboraShowError('Retrying — downloading the sections again…');
+  var files=[];
+  MODULES.forEach(function(mod){
+    var m=window[mod.name];
+    if(!m||typeof m.render!=='function'||hostsEmpty(mod.hosts))files.push(mod.file);
+  });
+  if(!files.length){retrying=false;renderAllModules();checkModules();return;}
+  var remaining=files.length, done=false;
+  function finish(){
+    if(done)return; done=true; retrying=false;
+    renderAllModules();
+    var still=checkModules();
+    if(!still.length){var banner=document.getElementById('load-error');if(banner)banner.style.display='none';toast('Sections reloaded.');}
+  }
+  files.forEach(function(f){
+    var s=document.createElement('script');
+    s.src=f+'?v='+window.LABORA_VERSION+'&retry='+Date.now();
+    s.onload=function(){if(--remaining<=0)finish();};
+    s.onerror=function(){
+      if(window.__laboraLoadErrors)window.__laboraLoadErrors.push(f);
+      if(--remaining<=0)finish();
+    };
+    document.body.appendChild(s);
+  });
+  setTimeout(finish,15000); // never hang on Retry
+}
 function init(){
  renderXP();
  document.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>{show(b.dataset.nav,b.dataset.sub); if(b.dataset.sub==='calendar'&&Labora.renderCalendar)Labora.renderCalendar();}));
@@ -55,14 +138,12 @@ function init(){
  const hc=document.getElementById('home-cards');
  if(hc){hc.innerHTML=[['Play Lab','7 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyze','Gel Scan + R Code Lab','analyse']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
  hc.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.nav)));}
- // Render each module in isolation: one module throwing must never blank
- // out the rest (that is how Learn + Analyze both ended up empty on a
- // real user's browser while working in a fresh one). Errors are logged
- // to the console instead of stopping init.
- [['LaboraPlay','render'],['LaboraInstruments','render'],['LaboraExperiments','render'],['LaboraAnalyse','render'],['LaboraWork','render']].forEach(function(pair){
-   try{var m=window[pair[0]];if(m&&m[pair[1]])m[pair[1]]();}catch(e){console.error('Labora: '+pair[0]+'.'+pair[1]+' failed',e);}
- });
+ // Render each module in isolation, then VERIFY: one module throwing (or
+ // never loading) must never blank out the rest, and a missing module is
+ // reported on the page with a Retry button instead of empty headings.
+ renderAllModules();
+ checkModules();
 }
 function setMode(m,silent){state.mode=m;save();document.getElementById('mode-beginner').classList.toggle('active',m==='beginner');document.getElementById('mode-expert').classList.toggle('active',m==='expert');document.body.dataset.mode=m;if(!silent)toast(m==='beginner'?'Beginner mode — simple, guided':'Experienced mode — full tools');}
-window.Labora={state,save,toast,addXP,saveNote,el,show,makeDraggable,dropZone,init,renderXP,setMode,applyServerState};
+window.Labora={state,save,toast,addXP,saveNote,el,show,makeDraggable,dropZone,init,renderXP,setMode,applyServerState,retryModules,checkModules};
 })();
