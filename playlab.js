@@ -28,6 +28,7 @@
       if (!dragging && Math.hypot(e.clientX - startX, e.clientY - startY) < 8) return;
       if (!dragging) {
         dragging = true;
+        document.body.classList.add("pl-dragging");
         clone = node.cloneNode(true);
         clone.style.cssText = "position:fixed;z-index:9999;pointer-events:none;opacity:0.85;transform:translate(-50%,-50%);margin:0;";
         document.body.appendChild(clone);
@@ -40,21 +41,23 @@
       if (!dragging) { startX = 0; startY = 0; return; }
       var x = e.clientX, y = e.clientY;
       if (clone) clone.remove();
+      document.body.classList.remove("pl-dragging");
       node.style.opacity = "";
       startX = 0; startY = 0; dragging = false;
       var t = document.elementFromPoint(x, y);
       var z = t && t.closest ? t.closest("[data-zone]") : null;
       if (z && z._handler) z._handler(data, z);
+      else L.toast("Drop missed — release the item right on its target (it glows while you drag). Try again.");
     }
     node.addEventListener("pointerup", end);
     node.addEventListener("pointercancel", function () {
-      if (clone) clone.remove(); node.style.opacity = ""; startX = 0; startY = 0; dragging = false;
+      if (clone) clone.remove(); document.body.classList.remove("pl-dragging"); node.style.opacity = ""; startX = 0; startY = 0; dragging = false;
     });
   }
 
   // Draggable bench item. Click/tap selects it for tap-to-place.
   function makeItem(label, data) {
-    var d = el('<div class="draggable" style="display:inline-block;padding:10px 14px;margin:6px;border:2px solid #888;border-radius:10px;cursor:grab;background:#fff;font-weight:600;user-select:none;touch-action:none;">' + label + "</div>");
+    var d = el('<div class="draggable pl-item" role="button" tabindex="0" aria-label="' + label.replace(/"/g, "") + ' — drag me, or tap to select, then tap its target"><span class="pl-drag-handle" aria-hidden="true">⠿ drag</span><span class="pl-item-label">' + label + "</span></div>");
     L.makeDraggable(d, data);
     enableTouchDrag(d, data);
     d._onTap = function () {
@@ -67,7 +70,7 @@
   }
   // Drop target. Clicking it drops the tap-selected item, if any.
   function makeZone(label, onDrop, hint) {
-    var d = el('<div data-zone="1" class="dropzone" style="min-height:64px;padding:12px;margin:6px;border:2px dashed #888;border-radius:10px;background:#f7f7f7;">' + label + "</div>");
+    var d = el('<div data-zone="1" class="dropzone pl-zone"><span class="pl-zone-label">' + label + "</span></div>");
     d._handler = onDrop;
     L.dropZone(d, function (data) { onDrop(data, d); });
     d.addEventListener("click", function () {
@@ -75,6 +78,8 @@
         var s = selected; selected = null;
         if (s.el) s.el.style.outline = "";
         onDrop(s.data, d);
+      } else {
+        L.toast("Tap an item first (e.g. the bottle), then tap this target — or drag the item here.");
       }
     });
     if (hint) d.title = hint;
@@ -95,7 +100,7 @@
       '<div class="stage-inner">' +
       "<h2>" + title + "</h2>" +
       '<p class="muted">' + intro + "</p>" +
-      '<div class="pl-step" style="padding:10px;border-left:4px solid #2a7fff;background:#eef4ff;margin:10px 0;"><strong>Current task: </strong><span class="pl-step-text"></span></div>' +
+      '<div class="pl-step"><strong>Current task: </strong><span class="pl-step-text"></span></div>' +
       '<div class="pl-hint muted" style="min-height:1.2em;"></div>' +
       '<div class="pl-bench"></div>' +
       '<div class="pl-controls" style="margin-top:10px;"></div>' +
@@ -130,7 +135,7 @@
     score = Math.max(0, Math.min(100, Math.round(score)));
     api.scoreEl.textContent = "Score: " + score + " / 100";
     var res = el(
-      '<div style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#f0f7ff;">' +
+      '<div class="pl-result-box">' +
       "<h3>Finished — " + gameTitle + "</h3><p>" + summary + "</p>" +
       '<p><strong>Score: ' + score + " / 100</strong></p></div>"
     );
@@ -160,9 +165,11 @@
     list.innerHTML = "";
     GAMES.forEach(function (g) {
       var c = el(
-        '<div class="card"><h3>' + g.icon + " " + g.title + "</h3><p>" + g.desc + "</p></div>"
+        '<div class="card game-card" role="button" tabindex="0" aria-label="Play ' + g.title + '"><h3>' + g.icon + " " + g.title + "</h3><p>" + g.desc + "</p></div>"
       );
-      c.appendChild(btn("▶ Play", function () { openGame(g.id); }, "primary"));
+      c.appendChild(btn("▶ Play " + g.title, function () { openGame(g.id); }, "primary game-play-btn"));
+      c.addEventListener("click", function (e) { if (e.target.closest("button")) return; openGame(g.id); });
+      c.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openGame(g.id); } });
       list.appendChild(c);
     });
     var st = $("#game-stage");
@@ -173,6 +180,8 @@
     selected = null;
     var fn = GAMES_IMPL[id];
     if (fn) fn();
+    var stage = document.getElementById("game-stage");
+    if (stage) setTimeout(function () { stage.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30);
   }
 
   // ================= 1. TITRATION =================
@@ -186,27 +195,45 @@
     var api = shell("🧪 Titration", "25.0 mL of 0.1 M HCl + phenolphthalein in the flask. Add 0.1 M NaOH from the burette. Model: pH = −log₁₀[H⁺] before the equivalence point, 7.0 at 25.0 mL, basic after. Phenolphthalein turns pink above pH ≈ 8.2.");
     api._gameId = "titration";
     var s = { filled: false, flask: false, v: 0, swirled: false, pink: false };
-    var burette = makeZone("🧴 Burette — drop the NaOH bottle here to fill it to 50.0 mL", function (d) {
-      if (d.kind !== "naoh") return L.toast("That is not the NaOH bottle.");
+
+    // --- Visual bench: burette + flask are the drop targets themselves ---
+    var benchScene = el('<div class="bench-scene"></div>');
+    var bottle = makeItem("🧴 NaOH bottle (0.1 M)", { kind: "naoh" });
+    var flaskItem = makeItem("⚗️ HCl flask (25.0 mL, 0.1 M)", { kind: "flask" });
+    var itemsRow = el('<div class="bench-items"></div>');
+    itemsRow.appendChild(bottle); itemsRow.appendChild(flaskItem);
+
+    var burette = makeZone("Burette — drop the NaOH bottle here to fill it", function (d) {
+      if (d.kind !== "naoh") return L.toast("That is not the NaOH bottle — drag the NaOH bottle onto the burette.");
       if (s.filled) return L.toast("Burette is already full (50.0 mL).");
-      s.filled = true; burette.innerHTML = "🧴 Burette — filled to 50.0 mL NaOH (0.1 M)";
+      s.filled = true;
       api.setStep("Drag the flask under the burette tip.", "The flask goes under the tip so drops land in the acid.");
       refresh();
     });
-    var flask = makeZone("⚗️ Flask position — drop the HCl flask here", function (d) {
-      if (d.kind !== "flask") return L.toast("That is not the HCl flask.");
+    burette.classList.add("bench-burette");
+    burette.innerHTML = '<span class="pl-zone-label">🧴 Burette</span>' +
+      '<div class="burette-tube"><div class="burette-liquid"></div><div class="burette-scale"></div></div>' +
+      '<div class="burette-tip"></div><div class="burette-status">empty — drag the NaOH bottle here</div>';
+
+    var flask = makeZone("Flask — drop the HCl flask here, under the burette tip", function (d) {
+      if (d.kind !== "flask") return L.toast("That is not the HCl flask — drag the HCl flask under the burette tip.");
       if (s.flask) return L.toast("Flask is already in place.");
-      s.flask = true; flask.innerHTML = "⚗️ Flask — 25.0 mL of 0.1 M HCl + phenolphthalein (colourless)";
+      s.flask = true;
       api.setStep("Add NaOH drop by drop. Watch the pH — swirl after each addition.", "Add a drop, then swirl. Near 25 mL, go drop by drop: the pH jumps fast there.");
       refresh();
     });
-    var bottle = makeItem("🧴 NaOH bottle (0.1 M)", { kind: "naoh" });
-    var flaskItem = makeItem("⚗️ HCl flask (25.0 mL, 0.1 M)", { kind: "flask" });
-    var readout = el('<div style="font-size:1.1em;margin:10px 0;"></div>');
-    var flaskView = el('<div style="padding:12px;border:2px solid #ccc;border-radius:10px;min-height:52px;">Flask: not placed yet.</div>');
-    api.bench.appendChild(bottle); api.bench.appendChild(flaskItem);
-    api.bench.appendChild(burette); api.bench.appendChild(flask);
-    api.bench.appendChild(readout); api.bench.appendChild(flaskView);
+    flask.classList.add("bench-flask");
+    flask.innerHTML = '<span class="pl-zone-label">⚗️ Flask</span>' +
+      '<div class="flask-shape"><div class="flask-liquid"></div></div>' +
+      '<div class="flask-status">not placed yet — drag the HCl flask here</div>';
+
+    var readout = el('<div class="pl-readout"></div>');
+    benchScene.appendChild(itemsRow);
+    benchScene.appendChild(burette);
+    benchScene.appendChild(flask);
+    api.bench.appendChild(benchScene);
+    api.bench.appendChild(readout);
+
     var dropBtn = btn("💧 Add one drop (0.05 mL)", function () { addNaOH(0.05); });
     var streamBtn = btn("🌊 Add a stream (0.5 mL)", function () { addNaOH(0.5); });
     var swirlBtn = btn("🌀 Swirl flask", function () {
@@ -225,7 +252,7 @@
       else { highlight(dropBtn); api.hintEl.textContent = "Show me: add NaOH a drop at a time, swirling after each addition. Stop at the first pink that survives swirling."; }
     };
     function addNaOH(dv) {
-      if (!s.filled) return L.toast("Fill the burette first.");
+      if (!s.filled) return L.toast("Fill the burette first — drag the NaOH bottle onto it.");
       if (!s.flask) return L.toast("Place the flask under the tip first.");
       if (api.finished) return;
       s.v = Math.min(50, +(s.v + dv).toFixed(2));
@@ -235,15 +262,19 @@
     }
     function refresh() {
       var ph = titrPH(s.v);
-      readout.innerHTML = "NaOH added: <strong>" + s.v.toFixed(2) + " mL</strong> &nbsp;·&nbsp; pH: <strong>" + ph.toFixed(2) + "</strong> &nbsp;·&nbsp; Burette remaining: " + (50 - s.v).toFixed(2) + " mL";
-      var col = "#fff";
-      if (s.flask) {
-        if (s.swirled && s.pink) col = "#ffd6e8";
-        else if (s.v > 0 && !s.swirled) col = "#fff3f3";
+      readout.innerHTML = 'NaOH added: <strong>' + s.v.toFixed(2) + ' mL</strong> &nbsp;·&nbsp; pH: <strong>' + ph.toFixed(2) + '</strong> &nbsp;·&nbsp; Burette remaining: ' + (50 - s.v).toFixed(2) + ' mL';
+      var liquid = burette.querySelector(".burette-liquid");
+      if (liquid) liquid.style.height = (s.filled ? ((50 - s.v) / 50 * 100) : 0) + "%";
+      var bStatus = burette.querySelector(".burette-status");
+      if (bStatus) bStatus.textContent = s.filled ? ("Filled — 50.0 mL NaOH (0.1 M), " + (50 - s.v).toFixed(2) + " mL left") : "empty — drag the NaOH bottle here";
+      var flaskLiquid = flask.querySelector(".flask-liquid");
+      var fStatus = flask.querySelector(".flask-status");
+      if (flaskLiquid) {
+        flaskLiquid.style.background = !s.flask ? "transparent" : (s.swirled && s.pink ? "#ff9ecf" : (s.v > 0 && !s.swirled ? "#f3c6d8" : "#dfe9f5"));
+        flaskLiquid.style.opacity = !s.flask ? "0" : "1";
       }
-      flaskView.style.background = col;
-      flaskView.textContent = !s.flask ? "Flask: not placed yet." :
-        ("Flask: 25.0 mL HCl + " + s.v.toFixed(2) + " mL NaOH — pH " + ph.toFixed(2) +
+      if (fStatus) fStatus.textContent = !s.flask ? "not placed yet — drag the HCl flask here" :
+        ("25.0 mL HCl + " + s.v.toFixed(2) + " mL NaOH — pH " + ph.toFixed(2) +
           (s.swirled ? (s.pink ? " — pale pink, permanent after swirling ✓" : " — colourless after swirling") : " — swirl to mix and see the true colour"));
       if (!s.filled) api.setStep("Fill the burette: drag the NaOH bottle onto the burette.", "The burette holds 50.0 mL of 0.1 M NaOH.");
       else if (!s.flask) api.setStep("Drag the flask under the burette tip.", "The flask goes under the tip so drops land in the acid.");
@@ -345,7 +376,7 @@
     // migration (0-100 scale): dist = 95 - 38*log10(bp/100)... calibrate: 100bp->95, 1000bp->19
     function mig(bp) { return Math.round(95 - 38 * Math.log10(bp / 100)); }
     var wells = {};
-    var gelView = el('<div style="border:2px solid #555;border-radius:8px;background:#eaf6ff;padding:10px;margin:10px 0;min-height:120px;font-family:monospace;"></div>');
+    var gelView = el('<div class="pl-panel pl-mono"></div>');
     var vials = [
       { kind: "ladder", label: "🧪 DNA ladder (100–1000 bp)" },
       { kind: "sample", label: "🧪 Sample X (unknown size)" },
@@ -572,7 +603,7 @@
     });
     var slideItem = makeItem("🔬 Stained slide", { kind: "slide" });
     api.bench.appendChild(slideItem); api.bench.appendChild(scope);
-    var timerBar = el('<div style="margin:10px 0;display:none;"><div style="height:14px;background:#eee;border-radius:7px;overflow:hidden;"><div class="decol-fill" style="height:100%;width:100%;background:#e74c3c;"></div></div><p class="muted decol-text"></p></div>');
+    var timerBar = el('<div style="margin:10px 0;display:none;"><div style="height:14px;background:#1a2f3d;border-radius:7px;overflow:hidden;"><div class="decol-fill" style="height:100%;width:100%;background:#e74c3c;"></div></div><p class="muted decol-text"></p></div>');
     api.bench.appendChild(timerBar);
     var decolTimer = null, decolStart = 0;
     function startDecolor() {
@@ -668,13 +699,15 @@
       { kind: "template", label: "Template DNA", vol: "1.0 µL" },
       { kind: "water", label: "Nuclease-free water", vol: "to 25 µL" }
     ];
-    var checkEl = el('<div style="border:1px solid #ccc;border-radius:8px;padding:10px;margin:10px 0;"><strong>Live checklist</strong><ul class="pcr-check"></ul><p class="muted pcr-vol-warn"></p></div>');
+    var checkEl = el('<div class="pl-panel"><strong>Live checklist</strong><ul class="pcr-check"></ul><p class="muted pcr-vol-warn"></p></div>');
     api.bench.appendChild(checkEl);
     var tube = makeZone("🧪 PCR tube — drop components here", function (d) {
       if (s.added[d.kind]) return L.toast("Already added.");
       if (d.kind === "fprimer" || d.kind === "rprimer") {
         if (s.primerVol === null) {
           api.setStep("Choose the primer volume before adding primers.", "Standard: 0.5 µL of each 10 µM primer. 5 µL is far too much and causes primer-dimer.");
+          api.hintEl.textContent = "That primer was not added yet — pick a primer volume (0.5 µL standard) first, then drag the primer again.";
+          L.toast("Primer not added: choose a primer volume first, then drag the primer again.");
           showPrimerChoice(d.kind);
           return;
         }
@@ -697,7 +730,7 @@
     });
     var tubeItem = makeItem("🧪 PCR tube (assembled)", { kind: "tube" });
     api.bench.appendChild(tubeItem); api.bench.appendChild(cycler);
-    var gelView = el('<div style="border:2px solid #555;border-radius:8px;background:#eaf6ff;padding:10px;margin:10px 0;min-height:70px;font-family:monospace;display:none;"></div>');
+    var gelView = el('<div class="pl-panel pl-mono" style="display:none;"></div>');
     api.bench.appendChild(gelView);
     function refreshCheck() {
       var ul = $(".pcr-check", checkEl);

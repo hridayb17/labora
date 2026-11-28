@@ -56,3 +56,52 @@ footer{padding:24px 20px;color:var(--muted);text-align:center;border-top:1px sol
 .form-stack{display:flex;flex-direction:column;gap:6px;max-width:420px}
 .btn-primary{background:var(--mint);color:#0B141A;font-weight:700;border-color:var(--mint)}
 .btn-small{padding:5px 10px;font-size:.85rem}
+
+/* ===== Play Lab UX fix (2026-11-28): clickable cards, real buttons, dark contrast, visual bench ===== */
+/* Buttons must read as buttons: raised, bordered, hover lift, active press, focus ring, pointer cursor */
+.btn, .btn-primary, .btn-small{cursor:pointer;transition:transform .08s ease,box-shadow .12s ease,background .12s ease,border-color .12s ease}
+.btn:hover, .btn-primary:hover, .btn-small:hover{transform:translateY(-2px);box-shadow:0 4px 14px rgba(0,0,0,.45);border-color:var(--mint)}
+.btn:active, .btn-primary:active, .btn-small:active{transform:translateY(1px) scale(.98);box-shadow:none}
+.btn:focus-visible, .btn-primary:focus-visible, .btn-small:focus-visible, .game-card:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.pl-controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.pl-controls .btn{background:var(--surface2);border:1px solid var(--border);color:var(--text);font-weight:600}
+.pl-controls .btn.primary{background:var(--mint);color:#0B141A;border-color:var(--mint)}
+/* Game cards: whole card is a big pressable button */
+.game-card{cursor:pointer;transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease;position:relative}
+.game-card:hover{transform:translateY(-3px);border-color:var(--mint);box-shadow:0 8px 22px rgba(0,0,0,.5)}
+.game-card:active{transform:translateY(1px) scale(.99)}
+.game-card .game-play-btn{width:100%;margin-top:10px;padding:12px;font-size:1.05rem}
+/* Stage: dark panels, dark text on light is gone — light text on dark everywhere */
+.pl-step{padding:12px 14px;border-left:4px solid var(--mint);background:var(--surface2);color:var(--text);border-radius:0 10px 10px 0;margin:12px 0}
+.pl-hint{color:var(--muted);min-height:1.2em}
+.pl-panel{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0;color:var(--text)}
+.pl-mono{font-family:monospace;white-space:pre-wrap}
+.pl-readout{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:12px 0;font-size:1.1em;color:var(--text)}
+.pl-readout strong{color:var(--mint)}
+.pl-result-box{border:2px solid var(--mint);border-radius:12px;padding:16px;margin-top:14px;background:var(--surface2);color:var(--text)}
+.pl-result-box h3{color:var(--mint)}
+/* Draggable bench items: dark, mint-bordered, grab cursor, drag handle */
+.pl-item{display:inline-flex;flex-direction:column;gap:2px;padding:12px 16px;margin:6px;border:2px solid var(--mint);border-radius:12px;cursor:grab;background:var(--surface2);color:var(--text);font-weight:600;user-select:none;touch-action:none;box-shadow:0 3px 10px rgba(0,0,0,.4)}
+.pl-item:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(0,0,0,.5);border-color:var(--gold)}
+.pl-item:active{cursor:grabbing}
+.pl-item .pl-drag-handle{font-size:.75rem;color:var(--gold);letter-spacing:.08em;text-transform:uppercase}
+.pl-item .pl-item-label{font-size:1rem}
+/* Drop zones: dark, dashed mint border; glow while dragging */
+.pl-zone{background:var(--surface2);border:2px dashed var(--border);border-radius:12px;padding:16px;margin:8px 0;min-height:64px;color:var(--text);cursor:pointer;transition:border-color .12s ease,box-shadow .12s ease,background .12s ease}
+.pl-zone:hover{border-color:var(--mint)}
+.pl-zone.over,.pl-zone.dropzone.over{border-color:var(--mint);background:#1d3a2e;box-shadow:0 0 0 3px rgba(70,232,177,.35)}
+body.pl-dragging .pl-zone{border-color:var(--gold);box-shadow:0 0 0 3px rgba(243,185,107,.3)}
+body.pl-dragging .pl-zone.over{border-color:var(--mint);box-shadow:0 0 0 4px rgba(70,232,177,.55);background:#1d3a2e}
+.pl-zone-label{font-weight:700;color:var(--text)}
+/* Titration bench scene */
+.bench-scene{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start;background:linear-gradient(180deg,#10202c,#0B141A);border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0}
+.bench-items{grid-column:1 / -1;display:flex;gap:10px;flex-wrap:wrap}
+.bench-burette,.bench-flask{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:260px}
+.burette-tube{position:relative;width:44px;height:170px;border:2px solid var(--muted);border-radius:6px 6px 0 0;background:rgba(255,255,255,.06);overflow:hidden}
+.burette-liquid{position:absolute;bottom:0;left:0;right:0;height:0%;background:linear-gradient(180deg,#7dd3fc,#38bdf8);transition:height .3s ease}
+.burette-scale{position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 16px,rgba(245,247,250,.55) 16px 17px,transparent 17px 34px)}
+.burette-tip{width:8px;height:26px;background:var(--muted);border-radius:0 0 4px 4px}
+.burette-status,.flask-status{font-size:.9rem;color:var(--muted);text-align:center}
+.flask-shape{position:relative;width:150px;height:130px;margin-top:20px;background:rgba(255,255,255,.05);border:2px solid var(--muted);clip-path:polygon(42% 0,58% 0,62% 18%,100% 100%,0 100%,38% 18%);border-radius:0 0 12px 12px;overflow:hidden}
+.flask-liquid{position:absolute;bottom:0;left:0;right:0;height:55%;background:#dfe9f5;transition:background .3s ease}
+@media(max-width:640px){.bench-scene{grid-template-columns:1fr}}
