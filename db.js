@@ -25,6 +25,8 @@ async function initDb() {
       ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false },
       max: 5,
     });
+    // Without this, an idle-client error crashes the process.
+    pool.on('error', (e) => console.error('Postgres pool error:', e));
     await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
@@ -43,6 +45,9 @@ async function initDb() {
     const { DatabaseSync } = require('node:sqlite');
     const path = process.env.LABORA_DB_PATH || require('path').join(__dirname, 'labora.db');
     sqlite = new DatabaseSync(path);
+    // Foreign keys are OFF by default in SQLite: without this, deleting a
+    // user left their user_data row behind as an orphan (CASCADE did nothing).
+    sqlite.exec('PRAGMA foreign_keys = ON');
     sqlite.exec(`
       CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,

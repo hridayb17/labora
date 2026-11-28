@@ -36,6 +36,8 @@
     imgData: null,      // ImageData of the drawn canvas
     canvas: null, ctx: null,
     drawW: 0, drawH: 0,
+    invert: false,      // white bands on a dark background
+    topPct: 8,          // well line, % down from the top of the photo
     lanes: [],          // [{lane, bands:[{y, rf, bright}]}]
     fit: null,          // {slope, intercept, r2, ladderRfMin, ladderRfMax, sizeMin, sizeMax}
     ladderSizes: [1000, 750, 500, 250, 100]
@@ -59,8 +61,14 @@
       '</div>' +
       '<label for="gel-sizes">Ladder band sizes, top band first (bp, comma separated)</label>' +
       '<input type="text" id="gel-sizes" value="1000,750,500,250,100">' +
+      '<div class="row">' +
+        '<label style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" id="gel-invert" style="width:auto"> Invert colours — use this if your bands are white/light on a dark background</label>' +
+        '<div><label for="gel-top">Well line — distance from top (%)</label>' +
+        '<input type="range" id="gel-top" min="0" max="25" value="8" style="max-width:160px"> <span class="muted" id="gel-top-val">8%</span></div>' +
+      '</div>' +
       '<p class="muted">How it works: lanes are evenly spaced across the photo, starting just below the wells at the top. ' +
-      'The ladder lane calibrates the gel: log<sub>10</sub>(size) is fitted against Rf, and unknown bands are sized from that fit only.</p>' +
+      'The ladder lane calibrates the gel: log<sub>10</sub>(size) is fitted against Rf, and unknown bands are sized from that fit only. ' +
+      'If the photo is rotated, cropped so the wells are not near the top, or the lanes are not evenly spaced, move the well-line slider, lower the sensitivity, or re-take the photo straight-on with the wells at the top — a misaligned photo gives wrong Rf values, so bands it cannot size are labelled "cannot size", never guessed.</p>' +
       '<div class="row"><button class="btn primary" id="gel-detect" type="button" disabled>Detect bands</button>' +
       '<button class="btn" id="gel-save" type="button" disabled>Save results to Notebook</button></div>' +
       '<canvas id="gel-canvas" style="max-width:100%;margin-top:14px;border:1px solid var(--border);border-radius:10px;display:none"></canvas>' +
@@ -72,6 +80,9 @@
     var thresh = $('#gel-thresh', host);
     var threshVal = $('#gel-thresh-val', host);
     var sizesInput = $('#gel-sizes', host);
+    var invertBox = $('#gel-invert', host);
+    var topSlider = $('#gel-top', host);
+    var topVal = $('#gel-top-val', host);
     var detectBtn = $('#gel-detect', host);
     var saveBtn = $('#gel-save', host);
     var results = $('#gel-results', host);
@@ -92,6 +103,7 @@
     rebuildLadderOptions();
     lanesInput.addEventListener('change', rebuildLadderOptions);
     thresh.addEventListener('input', function () { threshVal.textContent = thresh.value; });
+    topSlider.addEventListener('input', function () { topVal.textContent = topSlider.value + '%'; gel.topPct = parseInt(topSlider.value, 10) || 8; });
 
     fileInput.addEventListener('change', function () {
       var file = fileInput.files && fileInput.files[0];
@@ -105,6 +117,7 @@
       img.onload = function () {
         URL.revokeObjectURL(url);
         gel.img = img;
+        fileInput.value = ''; // allow re-selecting the same file to re-run it
         var maxW = 800;
         var scale = Math.min(1, maxW / img.naturalWidth);
         gel.drawW = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -134,9 +147,18 @@
         results.innerHTML = '<p><strong>Enter at least two ladder sizes</strong> (comma separated, top band first) so a calibration line can be fitted.</p>';
         return;
       }
+      var descending = true;
+      for (var si = 1; si < gel.ladderSizes.length; si++) if (gel.ladderSizes[si] >= gel.ladderSizes[si - 1]) descending = false;
+      if (!descending) {
+        results.innerHTML = '<p><strong>Ladder sizes should be largest first</strong> (top band first, e.g. 1000,750,500,250,100). The bands are paired top-to-bottom with the sizes you enter, so an ascending list sizes everything backwards.</p>';
+        return;
+      }
+      gel.invert = !!invertBox.checked;
+      gel.topPct = parseInt(topSlider.value, 10) || 8;
       detectBands(host, results, parseInt(lanesInput.value, 10) || 4,
         parseInt(ladderSel.value, 10) || 1, parseInt(thresh.value, 10));
-      saveBtn.disabled = gel.lanes.length === 0;
+      var anyBand = gel.lanes.some(function (ln) { return ln.bands.length > 0; });
+      saveBtn.disabled = !anyBand;
     });
 
     saveBtn.addEventListener('click', function () {
@@ -166,9 +188,11 @@
   }
 
   // Geometry: wells sit near the top of the photo; lanes run downwards.
+  // The well line is user-adjustable (default 8%): cropped photos whose
+  // wells are lower need a larger value, or Rf values are wrong.
   function gelGeometry() {
     return {
-      top: gel.drawH * 0.08,                 // well line
+      top: gel.drawH * (gel.topPct / 100),   // well line
       bottom: gel.drawH * 0.94,              // end of lane
       marginX: gel.drawW * 0.04
     };
@@ -193,7 +217,8 @@
         for (var x = x0; x <= x1; x++) {
           var idx = (y * W + x) * 4;
           var lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-          sum += (255 - lum) / 255; // darkness 0-1
+          // Darkness: dark bands on a light gel, or (inverted) light bands on a dark gel.
+          sum += gel.invert ? lum / 255 : (255 - lum) / 255;
           count++;
         }
         profile.push(sum / Math.max(1, count));
@@ -616,7 +641,9 @@
         { id: 'seq', label: 'Primer sequence (A/T/G/C only)', value: 'ATGCGTACGTTAGCCTGA', text: true }
       ],
       calc: function (v) {
-        var seq = String(v.seq || '').toUpperCase().replace(/[^ATGC]/g, '');
+        var raw = String(v.seq || '').toUpperCase();
+        var seq = raw.replace(/[^ATGC]/g, '');
+        var stripped = raw.replace(/[^ATGC]/g, '').length === raw.length ? 0 : raw.length - seq.length;
         if (seq.length < 4) return err('Enter a primer sequence of at least 4 bases (A, T, G, C).');
         var counts = { A: 0, T: 0, G: 0, C: 0 };
         seq.split('').forEach(function (b) { counts[b]++; });
@@ -626,7 +653,8 @@
         return { result: 'Tm ≈ ' + tm + ' °C · GC content ' + fmt(gcPct, 1) + '% (' + gc + '/' + seq.length + ' bases)',
           working: ['Length: ' + seq.length + ' bases. A=' + counts.A + ', T=' + counts.T + ', G=' + counts.G + ', C=' + counts.C,
             'Tm = 2(A+T) + 4(G+C) = 2(' + at + ') + 4(' + gc + ') = ' + tm + ' °C',
-            'Wallace rule is a rough estimate for short primers — use a proper calculator for long primers or qPCR. Aim for GC 40–60%.'] };
+            'Wallace rule is a rough estimate for short primers — use a proper calculator for long primers or qPCR. Aim for GC 40–60%.']
+            .concat(stripped ? ['Note: ' + stripped + ' character(s) in what you entered were not A/T/G/C and were ignored — the calculation used only the ' + seq.length + ' valid bases.'] : []) };
       }
     },
     {
@@ -938,7 +966,13 @@
 
   function showQuizEnd(host) {
     quiz.done = true;
-    L.addXP(10);
+    // XP is awarded once per quiz, on the first completion only — retrying
+    // the quiz used to award +10 XP on every completion (XP farming).
+    var alreadyEarned = !!(window.Labora.state.progress && window.Labora.state.progress.quizDone);
+    if (!alreadyEarned) {
+      window.Labora.state.progress.quizDone = true;
+      L.addXP(10);
+    }
     var pct = Math.round((quiz.score / QUIZ.length) * 100);
     var verdict = pct === 100 ? 'Perfect — you have qPCR fundamentals down.'
       : pct >= 75 ? 'Strong work. Re-read the explanations for any you missed.'
@@ -948,7 +982,7 @@
       '<h3>Quiz complete!</h3>' +
       '<p><strong>You scored ' + quiz.score + ' / ' + QUIZ.length + ' (' + pct + '%)</strong></p>' +
       '<p>' + verdict + '</p>' +
-      '<p class="muted">+10 XP earned for completing the quiz.</p>' +
+      '<p class="muted">' + (alreadyEarned ? 'Quiz XP was already earned on your first completion — retrying does not award it again.' : '+10 XP earned for completing the quiz.') + '</p>' +
       '<div class="row"><button class="btn" id="quiz-retry" type="button">Try again</button></div>';
     $('#quiz-retry', host).addEventListener('click', function () { renderQuiz(); });
   }

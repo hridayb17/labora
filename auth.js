@@ -36,8 +36,10 @@
   }
 
   // ---- sync --------------------------------------------------------------
+  var pendingSync = false; // a save that arrived while a sync was in flight
   function scheduleSync() {
-    if (!user || applying || syncing) return;
+    if (!user || applying) return;
+    if (syncing) { pendingSync = true; return; }
     clearTimeout(syncTimer);
     syncTimer = setTimeout(pushState, 1000);
   }
@@ -51,7 +53,10 @@
         if (String(e.message).indexOf('not logged in') !== -1 || String(e.message).indexOf('session expired') !== -1) setUser(null);
         else setSyncNote('Could not sync just now — saved in this browser, will retry.');
       })
-      .finally(function () { syncing = false; });
+      .finally(function () {
+        syncing = false;
+        if (pendingSync && user && !applying) { pendingSync = false; scheduleSync(); }
+      });
   }
 
   function pullState() {
@@ -169,7 +174,7 @@
     });
   }
 
-  function openModal() { var m = document.getElementById('auth-modal'); if (m) { renderModalBody(); m.style.display = 'block'; } }
+  function openModal() { var m = document.getElementById('auth-modal'); if (m) { renderModalBody(); m.style.display = 'flex'; } }
   function closeModal() { var m = document.getElementById('auth-modal'); if (m) m.style.display = 'none'; }
 
   function setUser(u) { user = u; renderAccount(); }
@@ -182,7 +187,18 @@
   }
 
   function deleteAccount() {
-    if (!confirm('Delete your Labora account and all synced data? This cannot be undone. (A copy stays in this browser.)')) return;
+    // In-app two-step confirm (replaces the native confirm() dialog):
+    // first click arms it, second click within 5 s deletes.
+    var btn = document.getElementById('auth-delete');
+    if (!btn || !btn.dataset.armed) {
+      if (btn) {
+        btn.dataset.armed = '1';
+        btn.textContent = 'Click again to confirm delete';
+        setTimeout(function () { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = 'Delete my account'; } }, 5000);
+      }
+      setSyncNote('This permanently removes your account and all synced data from the server. A copy stays in this browser. Click the button again to confirm.');
+      return;
+    }
     api('/api/auth/account', { method: 'DELETE' })
       .then(function () { setUser(null); closeModal(); window.Labora.toast('Account deleted.'); })
       .catch(function (e) { setSyncNote(e.message); });
@@ -193,6 +209,7 @@
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
     var modal = document.getElementById('auth-modal');
     if (modal) modal.addEventListener('click', function (ev) { if (ev.target === modal) closeModal(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeModal(); });
     renderAccount();
     api('/api/auth/me')
       .then(function (res) { setUser(res.user); return pullState(); })

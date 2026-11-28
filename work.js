@@ -393,16 +393,22 @@
     if (!host) return;
     ensureArrays();
     var notes = state().notes.slice().sort(function (a, b) {
-      return String(b.date || '') < String(a.date || '') ? -1 : 1;
+      var da = String(a.date || ''), db = String(b.date || '');
+      return da < db ? 1 : da > db ? -1 : 0;
     });
+    function fmtNoteDate(d) {
+      if (!d) return '';
+      var dt = new Date(d);
+      return isNaN(dt.getTime()) ? esc(d) : dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
 
     host.innerHTML =
       '<h2>Notebook</h2>' +
-      '<p class="muted">Notes you save here stay in this browser.</p>' +
+      '<p class="muted">Notes you save here are kept in this browser' + (window.LaboraAuth && window.LaboraAuth.user ? ' and synced to your account' : ' — log in to sync them to your account') + '.</p>' +
       (notes.length
         ? '<ul class="note-list">' + notes.map(function (n, i) {
             return '<li class="note-card"><div class="note-head"><strong>' + esc(n.title || 'Untitled note') + '</strong>' +
-              '<span class="muted"> ' + esc(n.date || '') + '</span></div>' +
+              '<span class="muted"> ' + fmtNoteDate(n.date || '') + '</span></div>' +
               '<p>' + esc(n.body || '').replace(/\n/g, '<br>') + '</p>' +
               '<button type="button" class="btn-small btn-danger" data-delete-note="' + i + '">Delete</button></li>';
           }).join('') + '</ul>'
@@ -497,7 +503,7 @@
 
     host.innerHTML =
       '<h2>Profile</h2>' +
-      '<p class="muted">Saved in this browser only — it is not sent anywhere.</p>' +
+      '<p class="muted">Saved in this browser' + (window.LaboraAuth && window.LaboraAuth.user ? ' and synced to your account' : ' — log in to sync it to your account') + '.</p>' +
       '<form id="profile-form" class="form-stack">' +
         '<label>Name <input type="text" name="name" maxlength="120" placeholder="Your name" value="' + esc(p.name || '') + '"></label>' +
         '<label>Program <input type="text" name="program" maxlength="120" placeholder="e.g. Honours Molecular Biology &amp; Genetics" value="' + esc(p.program || '') + '"></label>' +

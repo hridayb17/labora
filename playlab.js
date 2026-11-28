@@ -5,6 +5,12 @@
   "use strict";
   var L = window.Labora;
   var selected = null; // tap-to-place: {data, el}
+  // Interval registry: game timers (gel run clock, decolorizer, PCR cycles)
+  // must die when the player leaves the game, or they keep ticking on a
+  // detached stage — and the PCR one could even award XP after leaving.
+  var activeTimers = [];
+  function regTimer(id) { activeTimers.push(id); return id; }
+  function clearTimers() { activeTimers.forEach(function (id) { clearInterval(id); }); activeTimers = []; }
 
   // ---------- shared helpers ----------
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -94,6 +100,7 @@
   // Stage shell shared by every game.
   // Returns {stage, stepEl, hintEl, bench, controls, scoreEl}
   function shell(title, intro) {
+    clearTimers(); // a previous game's timers stop here, not on a detached stage
     var stage = $("#game-stage");
     stage.innerHTML = "";
     var wrap = el(
@@ -124,7 +131,7 @@
     };
     var hb = btn("💡 Hint", function () { api.showHint(); });
     var sb = btn("👀 Show me", function () { if (api._showMe) api._showMe(); });
-    var bb = btn("← Back to games", function () { render(); $("#game-stage").innerHTML = '<p class="muted">Pick a game above to play.</p>'; });
+    var bb = btn("← Back to games", function () { clearTimers(); render(); $("#game-stage").innerHTML = '<p class="muted">Pick a game above to play.</p>'; });
     api.controls.appendChild(hb); api.controls.appendChild(sb); api.controls.appendChild(bb);
     api._hintBtn = hb; api._showBtn = sb;
     return api;
@@ -373,7 +380,7 @@
     api._gameId = "gel";
     var s = { loaded: {}, plugged: false, running: false, t: 0, stopped: false, bandAt: 0 };
     var LADDER = [100, 250, 500, 1000];
-    // migration (0-100 scale): dist = 95 - 38*log10(bp/100)... calibrate: 100bp->95, 1000bp->19
+    // migration (0-100 scale): dist = 95 - 38*log10(bp/100)... calibrate: 100bp->95, 1000bp->57, 2000bp->46
     function mig(bp) { return Math.round(95 - 38 * Math.log10(bp / 100)); }
     var wells = {};
     var gelView = el('<div class="pl-panel pl-mono"></div>');
@@ -425,10 +432,11 @@
       else if (!s.plugged) { highlight(plugBtn); api.hintEl.textContent = "Show me: plug in the power, then run the gel."; }
       else if (!s.stopped) { highlight(runBtn); api.hintEl.textContent = "Show me: press Run, let the bands separate, then press Stop before the smallest band runs off."; }
     };
-    // Simulated run clock: bands migrate while running (1 s real = ~6 s gel time)
-    var timer = setInterval(function () {
+    // Simulated run clock: bands migrate while running (1 s real = ~6 s gel time).
+    // Registered so it stops when the player leaves the game (see clearTimers).
+    var timer = regTimer(setInterval(function () {
       if (s.running && !s.stopped) { s.t += 2; if (s.t > 40) { s.t = 40; } drawGel(); }
-    }, 500);
+    }, 500));
     function checkLoaded() {
       if (Object.keys(s.loaded).length === 3) {
         api.setStep("All wells loaded. Plug in the power.", "Ladder in one well lets you size the other bands.");
@@ -613,12 +621,12 @@
       api.setStep("DECOLORIZER RUNNING — press “Stop decolorizer” at 5–8 seconds!", "Ideal: 5–8 s. Longer strips Gram-positive cells pink; shorter leaves Gram-negative cells purple.");
       var fill = $(".decol-fill", timerBar), txt = $(".decol-text", timerBar);
       fill.style.width = "100%";
-      decolTimer = setInterval(function () {
+      decolTimer = regTimer(setInterval(function () {
         left = total - (Date.now() - decolStart) / 1000;
         fill.style.width = Math.max(0, left / total * 100) + "%";
         txt.textContent = "Decolorizing… " + Math.max(0, left).toFixed(1) + " s left — stop at 5–8 s elapsed.";
         if (left <= 0) { stopDecolor(true); }
-      }, 100);
+      }, 100));
       var stopBtn = btn("⏹ Stop decolorizer", function () { stopDecolor(false); }, "primary");
       stopBtn.id = "decol-stop";
       api.controls.appendChild(stopBtn);
@@ -758,7 +766,7 @@
         var st = $(".run-status", r);
         var n = 0;
         st.textContent = "Cycle 0 / 30…";
-        var iv = setInterval(function () {
+        var iv = regTimer(setInterval(function () {
           n++;
           st.textContent = "Cycle " + n + " / 30 — 95 °C → 58 °C → 72 °C…";
           if (n >= 30) {
@@ -767,7 +775,7 @@
             st.textContent = "Done — 30 cycles complete.";
             showGel();
           }
-        }, 120);
+        }, 120));
       });
       api.bench.appendChild(r);
     }

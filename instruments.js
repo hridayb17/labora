@@ -30,8 +30,10 @@
     var list = $("#instrument-list");
     list.innerHTML = "";
     INSTRUMENTS.forEach(function (ins) {
-      var c = L.el('<div class="card"><h3>' + ins.icon + " " + ins.title + "</h3><p>" + ins.desc + "</p></div>");
+      var c = L.el('<div class="card game-card" role="button" tabindex="0" aria-label="Open ' + ins.title + '"><h3>' + ins.icon + " " + ins.title + "</h3><p>" + ins.desc + "</p></div>");
       c.appendChild(btn("Open →", function () { openInstrument(ins.id); }, "primary"));
+      c.addEventListener("click", function (e) { if (e.target.closest("button")) return; openInstrument(ins.id); });
+      c.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInstrument(ins.id); } });
       list.appendChild(c);
     });
     var st = $("#instrument-stage");
@@ -47,7 +49,7 @@
     var wrap = L.el(
       '<div class="stage-inner"><h2>' + title + "</h2>" +
       '<p class="muted"><strong>Model:</strong> ' + model + "</p>" +
-      '<div class="ins-controls"></div><div class="ins-out" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#f0f7ff;"></div>' +
+      '<div class="ins-controls"></div><div class="ins-out" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#1a2f3d;color:#F5F7FA;"></div>' +
       '<div class="ins-actions" style="margin-top:10px;"></div></div>'
     );
     stage.appendChild(wrap);
@@ -76,6 +78,7 @@
     });
     function update() { $(".ins-out", wrap).innerHTML = compute(vals); }
     update();
+    setTimeout(function () { stage.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30);
     $(".ins-actions", wrap).appendChild(btn("💾 Save reading to Notebook", function () {
       L.saveNote(title + " — instrument reading", $(".ins-out", wrap).innerText + "\nModel: " + model);
     }));
@@ -238,6 +241,7 @@
         function (v) {
           var raw = String(v.seq || "").toUpperCase().replace(/\s+/g, "");
           var clean = raw.replace(/[^ATGC]/g, "");
+          if (!clean.length) return "<strong>Enter a DNA sequence</strong> — only A, T, G and C are accepted, and nothing valid was entered.";
           var bad = raw.length - clean.length;
           var comp = { A: "T", T: "A", G: "C", C: "G" };
           var complement = clean.split("").map(function (b) { return comp[b]; }).join("");

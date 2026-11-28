@@ -57,7 +57,9 @@ function parseCookies(req) {
   const out = {};
   (req.headers.cookie || '').split(';').forEach((part) => {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) {
+      try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch (_) { /* malformed cookie: ignore it */ }
+    }
   });
   return out;
 }
@@ -89,11 +91,14 @@ function auth(req, res, next) {
 }
 
 // Simple in-memory rate limit for auth endpoints (per IP, per endpoint).
+// Entries are pruned on access and the map is capped, so it cannot grow
+// without bound from distinct IPs.
 const attempts = new Map();
 function rateLimit(req, res, next) {
   const key = req.ip + ':' + req.path;
   const now = Date.now();
   const list = (attempts.get(key) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (attempts.size > 10000) { const oldest = attempts.keys().next().value; attempts.delete(oldest); }
   if (list.length >= 30) return res.status(429).json({ error: 'Too many attempts — please wait a few minutes and try again.' });
   list.push(now);
   attempts.set(key, list);
@@ -111,6 +116,7 @@ function sanitiseState(input) {
   const out = {};
   for (const k of SYNC_KEYS) if (k in input) out[k] = input[k];
   if (typeof out.xp !== 'number' || out.xp < 0) out.xp = 0;
+  if (out.xp > 1000000) out.xp = 1000000; // absurd XP from a tampered client is capped
   if (!Array.isArray(out.notes)) out.notes = [];
   if (!Array.isArray(out.projects)) out.projects = [];
   if (!Array.isArray(out.events)) out.events = [];
@@ -191,14 +197,30 @@ app.put('/api/data', auth, async (req, res) => {
 app.get('/api/health', (req, res) => res.json({ ok: true, db: db.dbKind() }));
 
 // ---- static frontend -----------------------------------------------------
-app.use(express.static(__dirname, { index: 'index.html', maxAge: isProd ? '1h' : 0 }));
+// SECURITY: never serve the whole directory. An earlier version used
+// express.static(__dirname), which publicly exposed server.js, db.js,
+// package.json and — worst of all — labora.db (the SQLite file holding
+// bcrypt password hashes). Only the named public frontend files are served.
+// Anything else that looks like a file gets a 404; other GETs get the app.
+const PUBLIC_FILES = new Set([
+  'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
+  'instruments.js', 'experiments.js', 'analyse.js', 'work.js',
+  'sitemap.xml', 'robots.txt',
+]);
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/:file', (req, res, next) => {
+  if (PUBLIC_FILES.has(req.params.file)) return res.sendFile(path.join(__dirname, req.params.file));
+  next();
+});
 app.use((req, res) => {
   if (req.path.startsWith('/api/') || req.method !== 'GET') return res.status(404).json({ error: 'not found' });
+  if (req.path.includes('.')) return res.status(404).json({ error: 'not found' }); // e.g. /server.js must not serve the app either
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
 app.use((err, req, res, next) => {
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Data too large.' });
+  if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON.' });
   console.error(err);
   res.status(500).json({ error: 'Server error.' });
 });

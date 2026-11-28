@@ -29,8 +29,10 @@
     var list = $("#exp-list");
     list.innerHTML = "";
     EXPS.forEach(function (e) {
-      var c = L.el('<div class="card"><h3>' + e.title + "</h3><p>" + e.desc + "</p></div>");
+      var c = L.el('<div class="card game-card" role="button" tabindex="0" aria-label="Open ' + e.title + '"><h3>' + e.title + "</h3><p>" + e.desc + "</p></div>");
       c.appendChild(btn("Open →", function () { openExp(e.id); }, "primary"));
+      c.addEventListener("click", function (ev) { if (ev.target.closest("button")) return; openExp(e.id); });
+      c.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openExp(e.id); } });
       list.appendChild(c);
     });
     var st = $("#exp-stage");
@@ -51,10 +53,12 @@
       '<div class="exp-checks" style="margin:10px 0;"></div>' +
       '<h3>Your data</h3><div class="exp-inputs"></div>' +
       '<div class="exp-actions" style="margin-top:10px;"></div>' +
-      '<div class="exp-result" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#f0f7ff;display:none;"></div>' +
+      '<div class="exp-confirm" style="display:none;"></div>' +
+      '<div class="exp-result" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#1a2f3d;color:#F5F7FA;display:none;"></div>' +
       '<div class="exp-save" style="margin-top:10px;"></div></div>'
     );
     stage.appendChild(wrap);
+    setTimeout(function () { stage.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30);
     var ol = $(".exp-steps", wrap);
     def.steps.forEach(function (s) { var li = document.createElement("li"); li.textContent = s; ol.appendChild(li); });
     var checks = $(".exp-checks", wrap);
@@ -72,9 +76,17 @@
       inputsEl.appendChild(row);
     });
     var resEl = $(".exp-result", wrap);
-    $(".exp-actions", wrap).appendChild(btn("Calculate result", function () {
-      var unchecked = checks.querySelectorAll(".exp-check:not(:checked)").length;
-      if (unchecked > 0 && !confirm("You have " + unchecked + " unchecked checkpoint(s). Calculate anyway?")) return;
+    var confirmEl = $(".exp-confirm", wrap);
+    function doCalculate() {
+      confirmEl.style.display = "none"; confirmEl.innerHTML = "";
+      // Validate inputs first: a blank or non-numeric field used to flow
+      // into the formulas as NaN and print "NaN bp" / "Infinity transformants/µg".
+      var bad = def.inputs.filter(function (inp) { return !isFinite(vals[inp.key]); });
+      if (bad.length) {
+        resEl.style.display = "block";
+        resEl.innerHTML = "<h3>Check your numbers</h3><p>Enter a number for: <strong>" + bad.map(function (b) { return b.label; }).join(", ") + "</strong>. Blank or non-numeric values cannot be calculated.</p>";
+        return;
+      }
       resEl.style.display = "block";
       resEl.innerHTML = "<h3>Result</h3>" + def.compute(vals);
       var saveBtn = btn("💾 Save result to Notebook", function () {
@@ -84,6 +96,21 @@
       sv.innerHTML = "";
       sv.appendChild(saveBtn);
       L.toast("Result calculated — save it to your Notebook.");
+    }
+    $(".exp-actions", wrap).appendChild(btn("Calculate result", function () {
+      var unchecked = checks.querySelectorAll(".exp-check:not(:checked)").length;
+      if (unchecked > 0) {
+        // In-app confirm (replaces the native confirm() dialog): the user
+        // chooses here on the page instead of in a browser pop-up.
+        confirmEl.style.display = "block";
+        confirmEl.innerHTML = "";
+        var box = L.el('<div style="border:2px solid #F3B96B;border-radius:10px;padding:12px;margin-top:10px;background:#1a2f3d;"><p><strong>You have ' + unchecked + ' unchecked checkpoint(s).</strong> Did you actually do those steps? Calculating anyway gives a result that may not match what you did in the lab.</p></div>');
+        box.appendChild(btn("Calculate anyway", function () { doCalculate(); }, "primary"));
+        box.appendChild(btn("Go back and check", function () { confirmEl.style.display = "none"; confirmEl.innerHTML = ""; }));
+        confirmEl.appendChild(box);
+        return;
+      }
+      doCalculate();
     }, "primary"));
     $(".exp-actions", wrap).appendChild(btn("← Back to experiments", function () { render(); $("#exp-stage").innerHTML = '<p class="muted">Pick an experiment above.</p>'; }));
   }
@@ -136,9 +163,8 @@
         { key: "dil", label: "Dilution factor", value: 1 }
       ],
       compute: function (v) {
+        if (v.a280 <= 0) return "<strong>Enter an A280 greater than 0</strong> — the ratio is A260 ÷ A280, and dividing by zero has no meaning.";
         var ratio = v.a260 / v.a280;
-        var conc = v.a260 * 50 * v.dil;
-        var verdict = ratio >= 1.7 && ratio <= 1.9 ? "Pure DNA ✓ (ideal ≈ 1.8)." :
           ratio < 1.7 ? "Below 1.7 — likely protein or phenol contamination." :
           "Above 1.9 — likely RNA contamination (RNA pushes the ratio toward ~2.0).";
         return "A260/A280 = " + fmt(v.a260) + " ÷ " + fmt(v.a280) + " = <strong>" + fmt(ratio) + "</strong> — " + verdict + "<br>" +
@@ -162,6 +188,9 @@
         { key: "cut2", label: "Enzyme B cut position (0 = single digest)", value: 3400, unit: "bp" }
       ],
       compute: function (v) {
+        if (v.size <= 0) return "<strong>Enter a plasmid size greater than 0.</strong>";
+        if (v.cut1 < 0 || v.cut1 > v.size || v.cut2 < 0 || v.cut2 > v.size)
+          return "<strong>Cut positions must be between 0 and the plasmid size (" + v.size + " bp).</strong> A cut outside the plasmid cannot happen.";
         if (v.cut2 === 0 || v.cut2 === v.cut1) {
           return "Single digest with one cut in a circular plasmid → <strong>1 fragment of " + v.size + " bp</strong> (the plasmid is linearised).<br>" +
             "On the gel you should see one band at " + v.size + " bp.";
@@ -192,6 +221,8 @@
         { key: "shape", label: "Shape: 1 = cocci (round), 0 = rods", value: 1 }
       ],
       compute: function (v) {
+        if ((v.colour !== 0 && v.colour !== 1) || (v.shape !== 0 && v.shape !== 1))
+          return "<strong>Colour and shape must each be 0 or 1</strong> (colour: 1 = purple, 0 = pink; shape: 1 = cocci, 0 = rods).";
         var gramPos = v.colour === 1;
         return "Observed: <strong>" + (gramPos ? "purple" : "pink") + " " + (v.shape === 1 ? "cocci" : "rods") + "</strong><br>" +
           "Classification: <strong>Gram-" + (gramPos ? "positive" : "negative") + "</strong> — " +
@@ -218,6 +249,7 @@
         { key: "vol", label: "Elution volume", value: 50, unit: "µL" }
       ],
       compute: function (v) {
+        if (v.a280 <= 0) return "<strong>Enter an A280 greater than 0</strong> — the ratio is A260 ÷ A280.";
         var ratio = v.a260 / v.a280;
         var conc = v.a260 * 50; // µg/mL = ng/µL
         var total = conc * v.vol / 1000; // µg
@@ -245,6 +277,8 @@
         { key: "band", label: "Product band position vs ladder: estimated size", value: 450, unit: "bp" }
       ],
       compute: function (v) {
+        if (v.n0 <= 0) return "<strong>Enter a starting copy number greater than 0.</strong>";
+        if (v.cycles < 1) return "<strong>Enter at least 1 cycle.</strong>";
         var copies = v.n0 * Math.pow(2, v.cycles);
         return "Amplification: copies ≈ N₀ × 2ⁿ = " + v.n0 + " × 2^" + v.cycles + " = <strong>" + copies.toExponential(2) + "</strong> (ideal efficiency).<br>" +
           "Product size estimated from the gel: <strong>" + v.band + " bp</strong>. " +
@@ -270,6 +304,8 @@
         { key: "total", label: "Total recovery volume", value: 1000, unit: "µL" }
       ],
       compute: function (v) {
+        if (v.dna <= 0) return "<strong>Enter the DNA amount added (ng, greater than 0)</strong> — efficiency is transformants per µg of DNA.";
+        if (v.plated <= 0 || v.total <= 0) return "<strong>Plated volume and total recovery volume must be greater than 0.</strong>";
         var totalTransformants = v.colonies * (v.total / v.plated);
         var te = totalTransformants / (v.dna / 1000); // per µg
         return "Total transformants = " + v.colonies + " × (" + v.total + " ÷ " + v.plated + ") = <strong>" + Math.round(totalTransformants).toLocaleString() + "</strong><br>" +
@@ -303,6 +339,7 @@
         var num = 0, den = 0;
         for (var i = 0; i < n; i++) { num += (xs[i] - mx) * (ys[i] - my); den += (xs[i] - mx) * (xs[i] - mx); }
         var slope = den ? num / den : 0, intercept = my - slope * mx;
+        if (slope === 0) return "<strong>Cannot fit a standard curve</strong> — the standards all read the same absorbance, so the slope is zero. Check the standard absorbances.";
         var conc = slope ? (v.unk - intercept) / slope : 0;
         return "Standard curve (least squares): A595 = " + fmt(slope, 3) + " × [protein] + " + fmt(intercept, 3) + "<br>" +
           "Unknown: A595 = " + fmt(v.unk) + " → [protein] = (" + fmt(v.unk) + " − " + fmt(intercept, 3) + ") ÷ " + fmt(slope, 3) + " = <strong>" + fmt(conc, 3) + " mg/mL</strong><br>" +
@@ -331,6 +368,8 @@
         { key: "v3", label: "Rate 3", value: 41.7, unit: "µM/min" }
       ],
       compute: function (v) {
+        if (v.s1 <= 0 || v.s2 <= 0 || v.s3 <= 0 || v.v1 <= 0 || v.v2 <= 0 || v.v3 <= 0)
+          return "<strong>Substrate concentrations and rates must all be greater than 0</strong> — the Lineweaver–Burk fit uses 1/[S] and 1/v.";
         // Lineweaver-Burk: 1/v = (Km/Vmax)(1/[S]) + 1/Vmax — least squares on the 3 points
         var xs = [1 / v.s1, 1 / v.s2, 1 / v.s3], ys = [1 / v.v1, 1 / v.v2, 1 / v.v3];
         var n = 3, mx = (xs[0] + xs[1] + xs[2]) / 3, my = (ys[0] + ys[1] + ys[2]) / 3;
@@ -363,6 +402,7 @@
         { key: "plated", label: "Volume plated", value: 0.1, unit: "mL" }
       ],
       compute: function (v) {
+        if (v.dilution <= 0 || v.plated <= 0) return "<strong>Dilution factor and volume plated must be greater than 0</strong> — CFU/mL divides by both.";
         var cfu = v.colonies / (v.dilution * v.plated);
         return "CFU/mL = colonies ÷ (dilution × volume plated) = " + v.colonies + " ÷ (" + v.dilution + " × " + v.plated + " mL) = <strong>" + cfu.toExponential(2) + " CFU/mL</strong><br>" +
           "That is about <strong>" + Math.round(cfu).toLocaleString() + " viable cells per mL</strong> in the original culture.<br>" +
