@@ -1,4 +1,4 @@
-/* Labora — Analyse + Learn modules (analyse.js)
+/* Labora — Analyze + Learn modules (analyze.js)
  * Client-side only. No Lab AI, no fake data, no invented papers.
  * Gel Scan measures real pixels from a photo the user uploads.
  * R Code Lab runs real R in the browser via WebR (loaded lazily).

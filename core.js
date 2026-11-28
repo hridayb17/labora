@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '1.3.6';
+window.LABORA_VERSION = '1.3.7';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -59,7 +59,7 @@ function dropZone(node,onDrop){node.classList.add('dropzone');
 // ---- module health: a failed module must be VISIBLE, never silent ----
 // v1.3.5 wrapped each render in try/catch, but that only helps when the
 // module actually loaded. If a script fails to download (or the browser
-// runs a broken cached copy), window.LaboraAnalyse is simply undefined,
+// runs a broken cached copy), window.LaboraAnalyze is simply undefined,
 // init skipped it silently, and Learn/Analyze showed only headings —
 // exactly what happened on a real user's laptop while fresh browsers
 // passed. So init now verifies every module AND its hosts, fills any
@@ -68,7 +68,7 @@ var MODULES=[
  {name:'LaboraPlay',file:'playlab.js',hosts:['#game-list']},
  {name:'LaboraInstruments',file:'instruments.js',hosts:['#instrument-list']},
  {name:'LaboraExperiments',file:'experiments.js',hosts:['#exp-list']},
- {name:'LaboraAnalyse',file:'analyse.js',hosts:['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz']},
+ {name:'LaboraAnalyze',file:'analyze.js',hosts:['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz']},
  {name:'LaboraWork',file:'work.js',hosts:['#notebook','#calendar','#profile']}
 ];
 function hostsEmpty(hosts){return hosts.some(function(sel){var h=document.querySelector(sel);return h&&!h.innerHTML.trim();});}

@@ -204,7 +204,7 @@ app.get('/api/health', (req, res) => res.json({ ok: true, db: db.dbKind() }));
 // Anything else that looks like a file gets a 404; other GETs get the app.
 const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
-  'instruments.js', 'experiments.js', 'analyse.js', 'work.js',
+  'instruments.js', 'experiments.js', 'analyze.js', 'work.js',
   'sitemap.xml', 'robots.txt',
 ]);
 app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
