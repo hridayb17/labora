@@ -26,6 +26,9 @@ main{max-width:1100px;margin:0 auto;padding:20px}
 .stage{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;margin:16px 0;min-height:120px}
 .stage:empty{display:none}
 input,select,textarea{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px 10px;font-size:1rem;width:100%;max-width:420px}
+input[type="checkbox"],input[type="radio"]{width:auto;max-width:none;padding:0;margin:0;flex:none}
+.exp-check-row{display:flex;align-items:flex-start;gap:8px;margin:6px 0;font-weight:400}
+.exp-check-row input{margin-top:3px}
 label{display:block;margin:10px 0 4px;font-weight:600}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .dragzone{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}

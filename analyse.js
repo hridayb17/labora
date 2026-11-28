@@ -503,6 +503,7 @@
       '<div class="row" style="margin-top:10px">' +
         '<button class="btn primary" id="r-start" type="button">Start R</button>' +
         '<button class="btn" id="r-run" type="button" disabled>Run code</button>' +
+        '<button class="btn" id="r-cancel" type="button" disabled>Cancel</button>' +
         '<span class="muted" id="r-status">R is not loaded yet.</span>' +
       '</div>' +
       '<label>Output</label><pre id="r-out" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;white-space:pre-wrap;min-height:80px">Press "Start R", then "Run code".</pre>';
@@ -554,6 +555,9 @@
       });
     });
 
+    var cancelBtn = $('#r-cancel', host);
+    var runToken = 0; // increments on cancel/timeout so a late result is ignored
+
     runBtn.addEventListener('click', function () {
       if (!rLab.loaded || !rLab.webR) {
         out.textContent = 'R is not loaded yet — press "Start R" first.';
@@ -562,22 +566,61 @@
       var code = codeBox.value;
       if (!code.trim()) { out.textContent = 'Nothing to run — the code box is empty.'; return; }
       runBtn.disabled = true;
+      cancelBtn.disabled = false;
       out.textContent = 'Running…';
       var webR = rLab.webR;
+      var token = ++runToken;
+      var finished = false;
+      var shelterRef = null;
+      var timer = setTimeout(function () {
+        // WebR runs R on the same thread, so a long run cannot be truly
+        // interrupted — but the UI must never hang forever with Run disabled.
+        if (finished) return;
+        finished = true;
+        runToken++;
+        out.textContent = 'Timed out after 60 seconds — the code did not finish. ' +
+          'It may be stuck (e.g. waiting for input, or a very slow calculation). ' +
+          'Try running a smaller piece of code, or reload the page and press "Start R" again. ' +
+          'Your code is still in the box above.';
+        runBtn.disabled = false;
+        cancelBtn.disabled = true;
+        if (shelterRef) { try { shelterRef.destroy(); } catch (_) { /* best effort */ } }
+      }, 60000);
+      function done() {
+        clearTimeout(timer);
+        if (finished) return;
+        finished = true;
+        runBtn.disabled = false;
+        cancelBtn.disabled = true;
+      }
+      cancelBtn.onclick = function () {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        runToken++;
+        out.textContent = 'Run cancelled. Your code is still in the box above — edit it and press "Run code" to try again.';
+        runBtn.disabled = false;
+        cancelBtn.disabled = true;
+        if (shelterRef) { try { shelterRef.destroy(); } catch (_) { /* best effort */ } }
+      };
       webR.newShelter().then(function (shelter) {
+        shelterRef = shelter;
+        if (token !== runToken) { try { shelter.destroy(); } catch (_) {} return null; }
         return shelter.captureR(code, { withAutoprint: true }).then(function (result) {
           return shelter.destroy().then(function () { return result; });
         });
       }).then(function (result) {
+        if (token !== runToken || !result) return; // cancelled / timed out: ignore the late result
         var lines = [];
         (result.output || []).forEach(function (item) {
           if (item && item.data) lines.push(item.data);
         });
         out.textContent = lines.join('').trim() || '(No output — the code ran but printed nothing.)';
       }).catch(function (err) {
+        if (token !== runToken) return;
         out.textContent = 'Error running your R code:\n' + (err && err.message ? err.message : String(err)) +
           '\n\nCheck the code for typos — R is case-sensitive, and every bracket needs a matching partner.';
-      }).then(function () { runBtn.disabled = false; });
+      }).then(function () { done(); });
     });
   }
 
@@ -927,7 +970,7 @@
     var item = QUIZ[quiz.i];
     quiz.answered = false;
     host.innerHTML =
-      '<p class="muted">Question ' + (quiz.i + 1) + ' of ' + QUIZ.length + ' · Score so far: ' + quiz.score + '</p>' +
+      '<p class="muted" id="quiz-score-line">Question ' + (quiz.i + 1) + ' of ' + QUIZ.length + ' · Score so far: ' + quiz.score + '</p>' +
       '<h3>' + esc(item.q) + '</h3>' +
       '<div id="quiz-opts"></div>' +
       '<div id="quiz-feedback" style="margin-top:12px"></div>' +
@@ -944,6 +987,10 @@
         quiz.answered = true;
         var right = idx === item.correct;
         if (right) quiz.score++;
+        // Update the score line immediately — it used to only change when
+        // advancing to the next question, so it lagged one answer behind.
+        var scoreLine = $('#quiz-score-line', host);
+        if (scoreLine) scoreLine.textContent = 'Question ' + (quiz.i + 1) + ' of ' + QUIZ.length + ' · Score so far: ' + quiz.score;
         $all('button', opts).forEach(function (ob, oi) {
           ob.disabled = true;
           if (oi === item.correct) { ob.style.borderColor = '#46E8B1'; ob.style.background = '#46E8B1'; ob.style.color = '#0B141A'; }

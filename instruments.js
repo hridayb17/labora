@@ -57,11 +57,15 @@
     var ctrls = $(".ins-controls", wrap);
     controls.forEach(function (c) {
       vals[c.key] = c.value;
-      var row = L.el('<div style="margin:10px 0;"><label>' + c.label + ': <strong class="v-' + c.key + '">' + c.value + " " + (c.unit || "") + "</strong></label><br>" +
+      // Round to the slider's step precision for display: raw float values
+      // (e.g. 0.2800000011920929 for 0.28) used to leak into the label.
+      var decimals = String(c.step).indexOf('.') >= 0 ? String(c.step).split('.')[1].length : 0;
+      function showVal(n) { return Number(n).toFixed(decimals); }
+      var row = L.el('<div style="margin:10px 0;"><label>' + c.label + ': <strong class="v-' + c.key + '">' + showVal(c.value) + " " + (c.unit || "") + "</strong></label><br>" +
         '<input type="range" min="' + c.min + '" max="' + c.max + '" step="' + c.step + '" value="' + c.value + '" data-key="' + c.key + '" style="width:280px;max-width:100%;"></div>');
       row.querySelector("input").addEventListener("input", function (e) {
-        vals[c.key] = parseFloat(e.target.value);
-        row.querySelector(".v-" + c.key).textContent = vals[c.key] + " " + (c.unit || "");
+        vals[c.key] = parseFloat(Number(e.target.value).toFixed(decimals));
+        row.querySelector(".v-" + c.key).textContent = showVal(vals[c.key]) + " " + (c.unit || "");
         update();
       });
       ctrls.appendChild(row);

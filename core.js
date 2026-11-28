@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '1.3.1';
+window.LABORA_VERSION = '1.3.2';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -26,7 +26,7 @@ var toastTimer=null;
 function toast(m){const t=document.getElementById('toast');if(!t)return;t.textContent=m;t.style.display='block';if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display='none',2600);}
 function renderXP(){const el=document.getElementById('xp-badge');if(el)el.textContent=`${state.xp} XP · Level ${1+Math.floor(state.xp/100)}`;}
 function addXP(n){state.xp+=n;save();toast(`+${n} XP`);}
-function saveNote(title,body){state.notes.unshift({title,body,date:new Date().toISOString()});save();toast('Saved to Notebook');}
+function saveNote(title,body){state.notes.unshift({title,body,date:new Date().toISOString()});save();toast('Saved to Notebook');if(window.LaboraWork)LaboraWork.render();}
 function el(html){const d=document.createElement('div');d.innerHTML=html.trim();return d.firstElementChild;}
 function show(sec,sub){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));const s=document.getElementById('sec-'+sec);if(s)s.classList.add('active');window.scrollTo(0,0);
  // data-sub="calendar"/"profile" (and the home "Open Calendar" button):

@@ -63,7 +63,7 @@
     def.steps.forEach(function (s) { var li = document.createElement("li"); li.textContent = s; ol.appendChild(li); });
     var checks = $(".exp-checks", wrap);
     (def.checks || []).forEach(function (c) {
-      var lab = L.el('<label style="display:block;margin:4px 0;"><input type="checkbox" class="exp-check"> ' + c + "</label>");
+      var lab = L.el('<label class="exp-check-row"><input type="checkbox" class="exp-check"> <span>' + c + "</span></label>");
       checks.appendChild(lab);
     });
     var vals = {};
@@ -88,7 +88,16 @@
         return;
       }
       resEl.style.display = "block";
-      resEl.innerHTML = "<h3>Result</h3>" + def.compute(vals);
+      var html;
+      try { html = def.compute(vals); }
+      catch (err) {
+        // A compute error used to leave an empty result box (DNA Purity did
+        // this when its compute referenced undeclared variables). Never
+        // show an empty box: show the error instead.
+        resEl.innerHTML = "<h3>Result</h3><p><strong>Could not calculate this result.</strong> " + (err && err.message ? err.message : String(err)) + "</p>";
+        return;
+      }
+      resEl.innerHTML = "<h3>Result</h3>" + html;
       var saveBtn = btn("💾 Save result to Notebook", function () {
         L.saveNote(def.title + " — result", resEl.innerText);
       }, "primary");
@@ -165,6 +174,8 @@
       compute: function (v) {
         if (v.a280 <= 0) return "<strong>Enter an A280 greater than 0</strong> — the ratio is A260 ÷ A280, and dividing by zero has no meaning.";
         var ratio = v.a260 / v.a280;
+        var conc = v.a260 * 50 * v.dil; // µg/mL (dsDNA: A260 = 1.0 ≈ 50 µg/mL)
+        var verdict = ratio >= 1.7 && ratio <= 1.9 ? "Pure dsDNA is usually ~1.8 — this looks good." :
           ratio < 1.7 ? "Below 1.7 — likely protein or phenol contamination." :
           "Above 1.9 — likely RNA contamination (RNA pushes the ratio toward ~2.0).";
         return "A260/A280 = " + fmt(v.a260) + " ÷ " + fmt(v.a280) + " = <strong>" + fmt(ratio) + "</strong> — " + verdict + "<br>" +
