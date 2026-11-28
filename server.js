@@ -207,9 +207,9 @@ const PUBLIC_FILES = new Set([
   'instruments.js', 'experiments.js', 'analyse.js', 'work.js',
   'sitemap.xml', 'robots.txt',
 ]);
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
 app.get('/:file', (req, res, next) => {
-  if (PUBLIC_FILES.has(req.params.file)) return res.sendFile(path.join(__dirname, req.params.file));
+  if (PUBLIC_FILES.has(req.params.file)) { res.setHeader('Cache-Control', 'no-cache'); return res.sendFile(path.join(__dirname, req.params.file)); }
   next();
 });
 app.use((req, res) => {
