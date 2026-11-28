@@ -277,7 +277,11 @@
       var flaskLiquid = flask.querySelector(".flask-liquid");
       var fStatus = flask.querySelector(".flask-status");
       if (flaskLiquid) {
-        flaskLiquid.style.background = !s.flask ? "transparent" : (s.swirled && s.pink ? "#ff9ecf" : (s.v > 0 && !s.swirled ? "#f3c6d8" : "#dfe9f5"));
+        // The flask liquid is colourless until the solution is actually mixed:
+        // NaOH landing in one spot makes only a local pink that vanishes on
+        // swirling, so before swirling we never show pink — only after a swirl
+        // at pH > 8.2 does the permanent pale pink appear.
+        flaskLiquid.style.background = (!s.flask ? "transparent" : (s.swirled && s.pink ? "#ff9ecf" : "#dfe9f5"));
         flaskLiquid.style.opacity = !s.flask ? "0" : "1";
       }
       if (fStatus) fStatus.textContent = !s.flask ? "not placed yet — drag the HCl flask here" :
@@ -353,7 +357,7 @@
       if (d.kind !== "pipette") return L.toast("Drag the pipette to Tube B.");
       if (!s.drawn) return L.toast("Draw from Tube A first.");
       tubeB.querySelector(".tube-liquid").style.height = "55%";
-      zoneStatus(tubeB, "Received " + s.vol + " µL ✓");
+      zoneStatus(tubeB, "Received " + s.vol + " µL ✓ — same blue sample as Tube A.");
       finishPipette();
     });
     tubeB.classList.add("bench-tube");
@@ -488,8 +492,11 @@
     }
     function bandHtml(bp, label, dim) {
       var top = Math.round(mig(bp) * (s.stopped ? 1 : (s.running ? Math.min(1, s.t / 40) : 0)));
+      // Label sits just ABOVE its band (never on it, and clear of the
+      // neighbouring lane's bands), with a dark pill behind the text.
+      var labelTop = Math.max(0, top - 4);
       return '<div class="gel-band' + (dim ? ' dim' : '') + '" style="top:' + top + '%;"></div>' +
-        '<div class="gel-band-label" style="top:' + top + '%;">' + label + '</div>';
+        '<div class="gel-band-label" style="top:' + labelTop + '%;">' + label + '</div>';
     }
     function drawGel() {
       Object.keys(lanes).forEach(function (w) {
@@ -533,7 +540,8 @@
     var SAMPLE_A = 0.50; // true absorbance of the sample
     function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
     function setCuvette(zone, cls) { var c = zone.querySelector(".cuvette-shape"); if (c) c.className = "cuvette-shape" + (cls ? " " + cls : ""); }
-    // --- Visual bench: instrument body with two cuvette slots + digital display ---
+    // --- Visual bench: full instrument body (housing + lid + display) with
+    // two cuvette slots inside the sample compartment ---
     var benchScene = el('<div class="bench-scene"></div>');
     var itemsRow = el('<div class="bench-items"></div>');
     var waterCuv = makeItem("💧 Cuvette — water (blank)", { kind: "water" });
@@ -541,6 +549,12 @@
     itemsRow.appendChild(waterCuv); itemsRow.appendChild(sampleCuv);
     benchScene.appendChild(itemsRow);
     var specBody = el('<div class="spec-body"></div>');
+    var specLid = el('<div class="spec-lid" title="Sample compartment lid — keep it closed while reading"></div>');
+    var specTitle = el('<div class="spec-title">🔬 UV-Vis Spectrophotometer</div>');
+    var display = el('<div class="spec-display">A₂₆₀ = — — —</div>');
+    specBody.appendChild(specLid);
+    specBody.appendChild(specTitle);
+    specBody.appendChild(display);
     var blankZone = makeZone("Blank slot — drop the water cuvette here first", function (d) {
       if (d.kind === "water") {
         s.blanked = true;
@@ -574,11 +588,11 @@
       '<div class="cuvette-shape"><div class="cuvette-liquid"></div></div>' +
       '<div class="zone-status">Empty — drop the sample cuvette here.</div>';
     specBody.appendChild(blankZone); specBody.appendChild(sampleZone);
+    var specCompartment = el('<div class="spec-compartment">Sample compartment — lid closed while reading; the light beam passes through the cuvette.</div>');
+    specBody.appendChild(specCompartment);
     benchScene.appendChild(specBody);
     var readout = el('<div class="pl-readout">Absorbance: — (blank first, then load the sample)</div>');
-    var display = el('<div class="spec-display" style="grid-column:1 / -1;">A₂₆₀ = — — —</div>');
     benchScene.appendChild(readout);
-    benchScene.appendChild(display);
     api.bench.appendChild(benchScene);
     var blankBtn = btn("Blank with water (button)", function () { blankZone._handler({ kind: "water" }, blankZone); });
     var loadBtn = btn("Load sample (button)", function () { sampleZone._handler({ kind: "sample" }, sampleZone); });
@@ -634,7 +648,16 @@
     var s = { step: 0, rinsed: true, decolorSec: null, decolorState: null, viewed: false };
     var stepNames = { violet: "Crystal violet (primary stain)", iodine: "Iodine (mordant)", decolor: "Decolorizer (alcohol)", safranin: "Safranin (counterstain)" };
     function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
-    function setSlide(smearCls, statusText) {
+    var smearCls = ""; // current smear colour class — rinsing must NOT wipe it
+    function appearsPositive() {
+      // What the cells actually look like, from the unknown + decolorizer timing.
+      // Single source of truth: the slide smear AND the microscope text both use it.
+      if (unknown === "pos") return s.decolorState !== "long";
+      return s.decolorState === "short";
+    }
+    function setSlide(cls, statusText) {
+      // cls === null/undefined means "keep the current smear colour" (e.g. a rinse).
+      if (cls !== null && cls !== undefined) smearCls = cls;
       var smear = slide.querySelector(".slide-smear");
       if (smear) smear.className = "slide-smear" + (smearCls ? " " + smearCls : "");
       zoneStatus(slide, statusText);
@@ -660,7 +683,11 @@
       }
       if (d.kind === "decolor") { startDecolor(); return; }
       s.rinsed = false; s.step++;
-      setSlide(d.kind, stepNames[d.kind] + " applied ✓ — rinse, then continue.");
+      // The smear colour after safranin is the RESULT, not the reagent:
+      // a Gram-positive-looking unknown stays purple, a Gram-negative one
+      // takes up the pink safranin. (Before safranin the colour is the stain itself.)
+      var smear = d.kind === "safranin" ? (appearsPositive() ? "violet" : "safranin") : d.kind;
+      setSlide(smear, stepNames[d.kind] + " applied ✓ — rinse, then continue.");
       if (s.step >= ORDER.length) {
         api.setStep("Staining done. Drag the slide to the microscope, focus, and call it.", "The stain is complete — now look at the cells.");
       } else {
@@ -699,22 +726,36 @@
       '<div class="scope-shape"><div class="scope-eye"></div><div class="scope-body"></div><div class="scope-view">1000×</div><div class="scope-stage"></div><div class="scope-base"></div></div>' +
       '<div class="zone-status">Drag the finished slide here.</div>';
     benchScene.appendChild(scope);
-    var timerBar = el('<div style="grid-column:1 / -1;margin:10px 0;display:none;"><div style="height:14px;background:#1a2f3d;border-radius:7px;overflow:hidden;"><div class="decol-fill" style="height:100%;width:100%;background:#e74c3c;"></div></div><p class="muted decol-text"></p></div>');
+    // Decolorizer progress bar: elapsed fill grows left→right over a 15 s
+    // window, with the good 4–12 s zone marked in green. The timer is driven
+    // by wall-clock Date.now() deltas (never by counting interval ticks),
+    // so it runs at true real-time speed even if the browser throttles timers.
+    var timerBar = el('<div style="grid-column:1 / -1;margin:10px 0;display:none;">' +
+      '<div style="position:relative;height:18px;background:#1a2f3d;border:1px solid var(--border);border-radius:9px;overflow:hidden;">' +
+      '<div class="decol-zone" style="position:absolute;left:26.7%;width:53.3%;top:0;bottom:0;background:rgba(70,232,177,.35);" title="Good window: 4–12 s"></div>' +
+      '<div class="decol-fill" style="position:absolute;left:0;top:0;bottom:0;width:0%;background:#46E8B1;"></div>' +
+      '</div>' +
+      '<p class="muted decol-text"></p></div>');
     benchScene.appendChild(timerBar);
     api.bench.appendChild(benchScene);
     var decolTimer = null, decolStart = 0;
     function startDecolor() {
+      if (decolTimer) return L.toast("Decolorizer is already running — press “Stop decolorizer”.");
       timerBar.style.display = "block";
-      var total = 10, left = total;
+      // Forgiving window: good = 4–12 s elapsed, auto-stop at 15 s.
+      // (Was 5–8 s in a 10 s window — too tight to hit through any UI latency.)
+      var total = 15, goodMin = 4, goodMax = 12;
       decolStart = Date.now();
-      api.setStep("DECOLORIZER RUNNING — press “Stop decolorizer” at 5–8 seconds!", "Ideal: 5–8 s. Longer strips Gram-positive cells pink; shorter leaves Gram-negative cells purple.");
+      api.setStep("DECOLORIZER RUNNING — press “Stop decolorizer” at 4–12 seconds!", "Ideal: 4–12 s. Longer strips Gram-positive cells pink; shorter leaves Gram-negative cells purple.");
       var fill = $(".decol-fill", timerBar), txt = $(".decol-text", timerBar);
-      fill.style.width = "100%";
+      fill.style.width = "0%";
+      txt.textContent = "Decolorizing… elapsed 0.0 s — stop in the green zone (4–12 s).";
       decolTimer = regTimer(setInterval(function () {
-        left = total - (Date.now() - decolStart) / 1000;
-        fill.style.width = Math.max(0, left / total * 100) + "%";
-        txt.textContent = "Decolorizing… " + Math.max(0, left).toFixed(1) + " s left — stop at 5–8 s elapsed.";
-        if (left <= 0) { stopDecolor(true); }
+        var elapsed = (Date.now() - decolStart) / 1000;
+        fill.style.width = Math.min(100, elapsed / total * 100) + "%";
+        fill.style.background = elapsed > goodMax ? "#e74c3c" : elapsed >= goodMin ? "#46E8B1" : "#F3B96B";
+        txt.textContent = "Decolorizing… elapsed " + elapsed.toFixed(1) + " s — stop in the green zone (4–12 s).";
+        if (elapsed >= total) { stopDecolor(true); }
       }, 100));
       var stopBtn = btn("⏹ Stop decolorizer", function () { stopDecolor(false); }, "primary");
       stopBtn.id = "decol-stop";
@@ -725,12 +766,15 @@
       if (decolTimer) clearInterval(decolTimer); decolTimer = null;
       var sec = (Date.now() - decolStart) / 1000;
       s.decolorSec = sec;
-      s.decolorState = sec > 8 ? "long" : sec < 5 ? "short" : "good";
+      s.decolorState = sec > 12 ? "long" : sec < 4 ? "short" : "good";
       if (api._decolStopBtn) { api._decolStopBtn.remove(); api._decolStopBtn = null; }
       timerBar.style.display = "none";
       s.rinsed = false; s.step++;
-      setSlide("decolor", "Decolorized for " + sec.toFixed(1) + " s (" + s.decolorState + ") — rinse, then safranin.");
-      api.setStep("Rinse the slide, then apply Safranin.", timedOut ? "It ran the full 10 s — that is too long for a Gram-positive unknown." : "Decolorizer stopped at " + sec.toFixed(1) + " s.");
+      // After decolorizing, the smear shows what actually remains on the slide:
+      // purple if the complex stayed, pale if it was stripped — matching the
+      // microscope view exactly.
+      setSlide(appearsPositive() ? "violet" : "decolor", "Decolorized for " + sec.toFixed(1) + " s (" + s.decolorState + ") — rinse, then safranin.");
+      api.setStep("Rinse the slide, then apply Safranin.", timedOut ? "It ran the full 15 s — that is too long for a Gram-positive unknown." : "Decolorizer stopped at " + sec.toFixed(1) + " s.");
       L.toast("Decolorizer stopped at " + sec.toFixed(1) + " s (" + s.decolorState + ").");
     }
     function showMicroscope() {
@@ -744,9 +788,8 @@
         val.textContent = f < 55 ? "blurry — keep focusing" : f > 75 ? "overshot — back off a little" : "sharp ✓";
         if (!sharp) { view.textContent = "(out of focus — slide the focus control)"; return; }
         // What the user actually sees depends on unknown + decolorizer timing
-        var appearsPos;
-        if (unknown === "pos") appearsPos = s.decolorState !== "long";
-        else appearsPos = s.decolorState === "short";
+        // (same rule as the slide smear, so the two always agree).
+        var appearsPos = appearsPositive();
         var shape = unknown === "pos" ? "round cocci in clusters" : "rod-shaped cells";
         view.textContent = appearsPos
           ? "You see PURPLE " + shape + " — Gram-positive appearance."
@@ -769,7 +812,7 @@
       var score = 100 - (api._penalty || 0);
       if (s.decolorState !== "good") score -= 15;
       if (!correct) score -= 40;
-      var timing = s.decolorState === "good" ? "Your decolorizer timing was ideal (5–8 s)." :
+      var timing = s.decolorState === "good" ? "Your decolorizer timing was ideal (4–12 s)." :
         s.decolorState === "long" ? "You decolorized for " + s.decolorSec.toFixed(1) + " s — too long, which strips the crystal violet–iodine complex even from Gram-positive cells, so a Gram-positive unknown looks pink." :
         "You decolorized for only " + s.decolorSec.toFixed(1) + " s — too short, so the complex stays even in Gram-negative cells and they look purple.";
       finish(api, "Gram Staining", score,
@@ -899,8 +942,9 @@
       var lane = gelView.querySelector(".gel-lane");
       var status = gelView.querySelector(".gel-status");
       function band(topPct, label, dim) {
+        var labelTop = Math.max(0, topPct - 4);
         return '<div class="gel-band' + (dim ? ' dim' : '') + '" style="top:' + topPct + '%;"></div>' +
-          '<div class="gel-band-label" style="top:' + topPct + '%;">' + label + '</div>';
+          '<div class="gel-band-label" style="top:' + labelTop + '%;">' + label + '</div>';
       }
       if (missing.length) {
         lane.innerHTML = "";
@@ -969,6 +1013,16 @@
       '<div class="ext-column"><div class="ext-col-body"></div><div class="ext-col-tip"></div><div class="ext-col-tube"></div></div>' +
       '<p class="muted">DNA binds the silica column; liquid spins through into the collection tube below.</p></div>');
     benchScene.appendChild(column);
+    // --- Visual: the sample tube travels with you, the rotor spins on spin
+    // steps, and the collection (waste) tube fills as liquid spins through ---
+    var extVisual = el('<div class="pl-panel ext-visual" style="grid-column:1 / -1;"><strong>Your sample</strong>' +
+      '<div class="ext-visual-row">' +
+      '<div class="ext-visual-cell"><div class="tube-shape ext-sample-tube"><div class="tube-liquid"></div></div><div class="ext-tube-where">Sample tube — at: 1. Lyse cells</div></div>' +
+      '<div class="ext-visual-cell"><div class="ext-rotor"><span></span><span></span><span></span><span></span></div><div class="ext-rotor-label">Centrifuge rotor — spins on steps 4 &amp; 6</div></div>' +
+      '<div class="ext-visual-cell"><div class="tube-shape ext-waste-tube"><div class="tube-liquid"></div></div><div class="ext-tube-where">Collection (waste) tube — flow-through</div></div>' +
+      '<div class="ext-visual-cell"><div class="tube-shape ext-elute-tube"><div class="tube-liquid"></div></div><div class="ext-tube-where">Fresh elution tube — DNA goes here</div></div>' +
+      '</div></div>');
+    benchScene.appendChild(extVisual);
     var stepList = el('<div class="ext-steps" style="grid-column:1 / -1;"></div>');
     benchScene.appendChild(stepList);
     api.bench.appendChild(benchScene);
@@ -982,6 +1036,38 @@
         else if (idx === s.i) zoneStatus(z, "Current — drop the sample tube here.");
         else zoneStatus(z, "Waiting…");
       });
+      // --- keep the drawn visuals in step with the pipeline ---
+      var where = extVisual.querySelector(".ext-tube-where");
+      if (where) where.textContent = "Sample tube — at: " + (s.done ? "Eluted DNA ✓" : STEPS[s.i].label);
+      var sampleLiq = extVisual.querySelector(".ext-sample-tube .tube-liquid");
+      if (sampleLiq) {
+        // cells (cloudy) → lysate (amber) → bound DNA (low, clear) → eluted DNA (blue)
+        sampleLiq.style.height = s.done ? "55%" : s.i === 0 ? "60%" : s.i <= 2 ? "70%" : s.i < 7 ? "25%" : "45%";
+        sampleLiq.style.background = s.done ? "linear-gradient(180deg,#7dd3fc,#38bdf8)" : s.i === 0 ? "#dfe9f5" : s.i <= 2 ? "linear-gradient(180deg,#f3b96b,#d97706)" : "linear-gradient(180deg,#a78bfa,#7c3aed)";
+      }
+      var rotor = extVisual.querySelector(".ext-rotor");
+      if (rotor) {
+        // Rotor spins while the current step is a spin (4. Spin, 6. Dry spin)
+        var cur = s.done ? null : STEPS[s.i].id;
+        if (cur === "spin" || cur === "dryspin") rotor.classList.add("spinning");
+        else rotor.classList.remove("spinning");
+      }
+      var wasteLiq = extVisual.querySelector(".ext-waste-tube .tube-liquid");
+      if (wasteLiq) {
+        // Flow-through accumulates in the waste tube once liquid is spun through
+        wasteLiq.style.height = s.i <= 3 ? "0%" : s.i <= 5 ? "45%" : "65%";
+        wasteLiq.style.background = "linear-gradient(180deg,#fde68a,#d97706)";
+      }
+      var eluteTube = extVisual.querySelector(".ext-elute-tube");
+      if (eluteTube) {
+        var cur2 = s.done ? null : STEPS[s.i].id;
+        eluteTube.style.boxShadow = (cur2 === "transfer" || cur2 === "elute") ? "0 0 0 3px #46E8B1" : "";
+        var eluteLiq = extVisual.querySelector(".ext-elute-tube .tube-liquid");
+        if (eluteLiq) {
+          eluteLiq.style.height = s.done ? "55%" : "0%";
+          eluteLiq.style.background = "linear-gradient(180deg,#7dd3fc,#38bdf8)";
+        }
+      }
     }
     var actionBtn = btn("Do next step", function () { doStep(false); }, "primary");
     var skipBtn = btn("Skip this step", function () { doStep(true); });

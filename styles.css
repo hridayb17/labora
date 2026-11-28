@@ -155,7 +155,7 @@ body.pl-dragging .pl-zone.over{border-color:var(--mint);box-shadow:0 0 0 4px rgb
 .pipette-shape.tip-on .pipette-tip{opacity:1}
 .tube-shape{position:relative;width:46px;height:120px;margin:6px auto 0;background:rgba(255,255,255,.05);border:2px solid var(--muted);border-radius:0 0 14px 14px;overflow:hidden}
 .tube-liquid{position:absolute;bottom:0;left:0;right:0;height:55%;background:linear-gradient(180deg,#7dd3fc,#38bdf8);transition:height .3s ease}
-.tube-shape.tube-b .tube-liquid{height:0%;background:linear-gradient(180deg,#a78bfa,#7c3aed)}
+.tube-shape.tube-b .tube-liquid{height:0%;background:linear-gradient(180deg,#7dd3fc,#38bdf8)} /* same blue as Tube A: it is the same sample, just transferred */
 /* --- Gel electrophoresis: gel box with wells and lanes --- */
 .gel-box{background:#0d1b26;border:1px solid var(--border);border-radius:12px;padding:14px;margin:12px 0}
 .gel-box .gel-wells{display:flex;gap:10px;justify-content:space-around;margin-bottom:6px}
@@ -165,16 +165,20 @@ body.pl-dragging .pl-zone.over{border-color:var(--mint);box-shadow:0 0 0 4px rgb
 .gel-lane{position:relative;flex:1;max-width:120px;background:rgba(255,255,255,.04);border-radius:6px;min-height:150px}
 .gel-band{position:absolute;left:12%;right:12%;height:7px;background:#46E8B1;border-radius:3px;box-shadow:0 0 8px rgba(70,232,177,.7)}
 .gel-band.dim{background:#2a7fff;box-shadow:0 0 8px rgba(42,127,255,.7)}
-.gel-band-label{position:absolute;left:110%;top:-4px;font-size:.75rem;color:var(--text);white-space:nowrap}
+.gel-band-label{position:absolute;left:104%;font-size:.75rem;color:var(--text);white-space:nowrap;background:rgba(11,20,26,.92);border:1px solid var(--border);border-radius:4px;padding:1px 6px;z-index:2;pointer-events:none}
 .gel-status{color:var(--muted);font-size:.9rem;margin-top:8px;text-align:center}
 /* --- Spectrophotometer: instrument body + cuvettes --- */
 .spec-body{display:grid;grid-template-columns:1fr 1fr;gap:14px;grid-column:1 / -1;background:#10202c;border:1px solid var(--border);border-radius:14px;padding:16px}
+.spec-lid{grid-column:1 / -1;height:16px;background:linear-gradient(180deg,#4a6b7d,#2a4356);border:1px solid var(--muted);border-radius:8px 8px 3px 3px;position:relative}
+.spec-lid::after{content:"sample compartment lid";position:absolute;right:10px;top:0;font-size:.65rem;color:#0B141A;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.spec-title{grid-column:1 / -1;text-align:center;font-weight:700;color:var(--text);font-size:1.05rem}
+.spec-compartment{grid-column:1 / -1;color:var(--muted);font-size:.85rem;text-align:center}
 .cuvette-shape{position:relative;width:44px;height:90px;margin:6px auto 0;background:rgba(255,255,255,.05);border:2px solid var(--muted);border-radius:4px;overflow:hidden}
 .cuvette-liquid{position:absolute;bottom:0;left:0;right:0;height:0%;background:linear-gradient(180deg,#f3b96b,#d97706);transition:height .3s ease}
 .cuvette-shape.water .cuvette-liquid{height:70%;background:linear-gradient(180deg,#7dd3fc,#38bdf8)}
 .cuvette-shape.sample .cuvette-liquid{height:70%;background:linear-gradient(180deg,#f3b96b,#d97706)}
 .cuvette-shape.bad .cuvette-liquid{height:70%;background:linear-gradient(180deg,#ff8fa3,#e11d48)}
-.spec-display{background:#0B141A;border:1px solid var(--border);border-radius:8px;color:var(--mint);font-family:monospace;font-size:1.2rem;font-weight:700;text-align:center;padding:8px;margin-top:8px}
+.spec-display{grid-column:1 / -1;background:#0B141A;border:1px solid var(--border);border-radius:8px;color:var(--mint);font-family:monospace;font-size:1.2rem;font-weight:700;text-align:center;padding:8px;margin-top:8px}
 /* --- Gram staining: slide + microscope --- */
 .slide-shape{position:relative;width:170px;height:64px;margin:8px auto 0;background:rgba(255,255,255,.08);border:2px solid var(--muted);border-radius:6px;overflow:hidden}
 .slide-smear{position:absolute;inset:14px 30px;background:#dfe9f5;opacity:.25;border-radius:50%;transition:background .3s ease,opacity .3s ease}
@@ -206,4 +210,18 @@ body.pl-dragging .pl-zone.over{border-color:var(--mint);box-shadow:0 0 0 4px rgb
 .ext-col-body{position:absolute;top:0;left:50%;transform:translateX(-50%);width:44px;height:80px;background:#3a5a6b;border:2px solid var(--muted);border-radius:6px 6px 0 0}
 .ext-col-tip{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:10px solid transparent;border-right:10px solid transparent;border-top:34px solid #dfe9f5}
 .ext-col-tube{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:52px;height:26px;background:rgba(255,255,255,.05);border:2px solid var(--muted);border-radius:0 0 10px 10px}
+/* --- Extraction visual strip: travelling sample tube, spinning rotor, waste + elution tubes --- */
+.ext-visual-row{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-around;align-items:flex-start;margin-top:10px}
+.ext-visual-cell{display:flex;flex-direction:column;align-items:center;gap:6px;max-width:170px;text-align:center}
+.ext-visual-cell .tube-shape{margin:6px auto 0}
+.ext-tube-where{font-size:.85rem;color:var(--muted)}
+.ext-rotor{position:relative;width:110px;height:110px;margin:6px auto 0;border:3px solid var(--muted);border-radius:50%;background:#22384a}
+.ext-rotor span{position:absolute;left:50%;top:50%;width:34px;height:14px;background:#3a5a6b;border:1px solid var(--muted);border-radius:6px}
+.ext-rotor span:nth-child(1){transform:translate(-50%,-50%) rotate(0deg) translateX(30px)}
+.ext-rotor span:nth-child(2){transform:translate(-50%,-50%) rotate(90deg) translateX(30px)}
+.ext-rotor span:nth-child(3){transform:translate(-50%,-50%) rotate(180deg) translateX(30px)}
+.ext-rotor span:nth-child(4){transform:translate(-50%,-50%) rotate(270deg) translateX(30px)}
+.ext-rotor.spinning{animation:rotor-spin 1s linear infinite;border-color:var(--mint)}
+@keyframes rotor-spin{to{transform:rotate(360deg)}}
+.ext-rotor-label{font-size:.85rem;color:var(--muted)}
 @media(max-width:640px){.spec-body{grid-template-columns:1fr}}
