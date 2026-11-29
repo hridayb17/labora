@@ -119,7 +119,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     <div class="nav-items">
       <button data-nav="learn" data-sub="toolkit" title="Scientific Toolkit — molarity, dilutions, RCF, Beer–Lambert and more"><span class="nav-ico" aria-hidden="true">🧮</span> Scientific Toolkit</button>
       <button data-nav="analyse" data-sub="gel-scan" title="Gel Scan — analyse a real gel photo"><span class="nav-ico" aria-hidden="true">🧫</span> Gel Scan</button>
-      <button data-nav="analyse" data-sub="results-analyzer-soon" title="Results Analyzer — currently in development"><span class="nav-ico" aria-hidden="true">📊</span> Results Analyzer <span class="soon-tag">Soon</span></button>
+      <button data-nav="analyse" data-sub="results-analyzer" title="Results Analyzer — analyse your real results"><span class="nav-ico" aria-hidden="true">📊</span> Results Analyzer</button>
       <button data-nav="analyse" data-sub="r-lab" title="R Code Lab — real R in your browser"><span class="nav-ico" aria-hidden="true">💻</span> R Code Lab</button>
     </div>
   </details>
@@ -229,13 +229,7 @@ window.addEventListener('unhandledrejection', function (ev) {
 
 <section id="sec-analyse" class="page"><h1>Analyze your results</h1>
   <h2>Gel Scan Analysis</h2><div id="gel-scan" class="stage"></div>
-  <div class="card coming-soon" id="results-analyzer-soon">
-    <p><span class="badge concept-nosim">Currently in Development</span></p>
-    <h2>Results Analyzer</h2>
-    <p class="muted">A dedicated workspace for comparing your real results with your expected ones — measurements, observations and calculations from your labs, side by side. It is not built yet: nothing here is a working analyzer.</p>
-    <p class="muted">Until it arrives, Gel Scan (above) analyses a real gel photo, and the Scientific Toolkit calculates concentrations, dilutions, RCF and yields from your own numbers.</p>
-    <div class="row"><button class="btn" data-nav="learn" data-sub="toolkit">Open Scientific Toolkit →</button><button class="btn" data-nav="workflow">Record results in Pre/Post-lab →</button></div>
-  </div>
+  <h2>Results Analyzer</h2><div id="results-analyzer" class="stage"></div>
   <h2>R Code Lab</h2><div id="r-lab" class="stage"></div>
 </section>
 
@@ -318,12 +312,14 @@ window.addEventListener('unhandledrejection', function (ev) {
 </div>
 <script src="vendor/pdf.min.js?v=2.1.2" onerror="window.__laboraScriptError('vendor/pdf.min.js')"></script>
 <script src="vendor/mammoth.browser.min.js?v=2.1.2" onerror="window.__laboraScriptError('vendor/mammoth.browser.min.js')"></script>
+<script src="vendor/xlsx.full.min.js?v=2.1.2" onerror="window.__laboraScriptError('vendor/xlsx.full.min.js')"></script>
 <script src="core.js?v=2.1.2" onerror="window.__laboraScriptError('core.js')"></script>
 <script src="auth.js?v=2.1.2" onerror="window.__laboraScriptError('auth.js')"></script>
 <script src="playlab.js?v=2.1.2" onerror="window.__laboraScriptError('playlab.js')"></script>
 <script src="instruments.js?v=2.1.2" onerror="window.__laboraScriptError('instruments.js')"></script>
 <script src="experiments.js?v=2.1.2" onerror="window.__laboraScriptError('experiments.js')"></script>
 <script src="analyze.js?v=2.1.2" onerror="window.__laboraScriptError('analyze.js')"></script>
+<script src="results.js?v=2.1.2" onerror="window.__laboraScriptError('results.js')"></script>
 <script src="daily.js?v=2.1.2" onerror="window.__laboraScriptError('daily.js')"></script>
 <script src="work.js?v=2.1.2" onerror="window.__laboraScriptError('work.js')"></script>
 <script src="registry.js?v=2.1.2" onerror="window.__laboraScriptError('registry.js')"></script>

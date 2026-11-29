@@ -442,15 +442,15 @@ app.delete('/api/documents/:id', auth, async (req, res) => {
 // Anything else that looks like a file gets a 404; other GETs get the app.
 const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
-  'instruments.js', 'experiments.js', 'analyze.js', 'daily.js', 'work.js',
+  'instruments.js', 'experiments.js', 'analyze.js', 'results.js', 'daily.js', 'work.js',
   'registry.js', 'manuals.js', 'exams.js', 'courses.js', 'workflow.js',
   'concepts.js',
   'sitemap.xml', 'robots.txt',
 ]);
 // Vendored browser builds (copied from the npm packages listed in
-// package.json: pdfjs-dist + mammoth) and the sample manual. Only the
+// package.json: pdfjs-dist + mammoth + xlsx) and the sample manual. Only the
 // named files are served — nothing else under vendor/ or samples/.
-const VENDOR_FILES = new Set(['pdf.min.js', 'pdf.worker.min.js', 'mammoth.browser.min.js']);
+const VENDOR_FILES = new Set(['pdf.min.js', 'pdf.worker.min.js', 'mammoth.browser.min.js', 'xlsx.full.min.js']);
 const SAMPLE_FILES = new Set(['sample-mbg-manual.txt', 'sample-micr-growth-curve.txt']);
 app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
 app.get('/vendor/:file', (req, res, next) => {

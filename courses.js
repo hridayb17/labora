@@ -527,7 +527,11 @@
     var ev = {
       id: 'id-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36),
       title: s.title, course: displayName(c), courseId: c.id, type: 'lab',
-      date: s.date, time: s.time || ''
+      date: s.date, time: s.time || '',
+      // Phase 3: carry the session's links so the calendar event opens
+      // the same manual / generated lab the session points to.
+      manualId: s.manualId || '', labId: s.labId || '', labTitle: s.labTitle || '',
+      remindMe: false
     };
     st.events.push(ev);
     s.eventId = ev.id;

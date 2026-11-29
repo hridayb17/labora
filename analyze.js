@@ -489,6 +489,16 @@
   };
 
   var rLab = { webR: null, loading: false, loaded: false };
+  // Pending R code from another tool (Results Analyzer "Send to R"):
+  // setRCode stores it and fills the editor now if rendered, or on the
+  // next renderR otherwise. It never runs anything by itself.
+  var pendingRCode = null;
+  function setRCode(code) {
+    pendingRCode = String(code == null ? '' : code);
+    var box = document.getElementById('r-code');
+    if (box) box.value = pendingRCode;
+    return true;
+  }
 
   function renderR() {
     var host = $('#r-lab');
@@ -531,7 +541,7 @@
       });
       btns.appendChild(b);
     });
-    codeBox.value = R_TEMPLATES.ddct.code;
+    codeBox.value = pendingRCode != null ? pendingRCode : R_TEMPLATES.ddct.code;
 
     startBtn.addEventListener('click', function () {
       if (rLab.loaded || rLab.loading) return;
@@ -2078,6 +2088,8 @@
     // Molecular View on one animation (from a lab) or one scale.
     openMol: openMol,
     openMolView: openMolView,
+    // Results Analyzer: fill the R editor with generated code.
+    setRCode: setRCode,
     molIds: function () { return MOL.map(function (m) { return m.id; }); },
     molViews: function () { return MOL_VIEWS.map(function (v) { return v.id; }); }
   };

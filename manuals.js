@@ -1326,8 +1326,42 @@
     });
   }
 
+  // Deep link (Phase 3, Calendar): open a manual by id — its analysis
+  // and a freshly generated virtual lab, with the lab's simulation
+  // links and pre/post-lab quizzes. The generated spec id ('gen-…')
+  // is minted on every Generate, so the manual id is the stable link;
+  // regenerating here reuses exactly the Generate button's path
+  // (buildSpec + validateSpec on the same analysis). If the manual is
+  // gone, the Manual-to-Lab page opens with an honest message instead.
+  function openDoc(docId) {
+    var doc = null;
+    docs.forEach(function (d) { if (d.id === docId) doc = d; });
+    if (!doc) {
+      // The document list loads asynchronously (server when logged in);
+      // fall back to the synchronously readable local copy.
+      loadLocal().forEach(function (d) { if (d.id === docId) doc = d; });
+    }
+    if (!doc) {
+      if (L) { L.show('manuals'); L.toast('That manual is not on this device any more — it may have been deleted.'); }
+      return false;
+    }
+    analyseDoc(doc);
+    try {
+      var a = currentAnalysis && currentAnalysis.analysis;
+      if (a) {
+        var spec = buildSpec(a, doc.text || '', {});
+        if (validateSpec(spec).valid) { currentSpec = spec; renderLab(); }
+      }
+    } catch (e) { /* the analysis view still opens; only the lab step failed */ }
+    if (L) L.show('manuals');
+    var labHost = $('#manual-lab');
+    if (labHost && labHost.scrollIntoView) setTimeout(function () { labHost.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+    return true;
+  }
+
   window.LaboraManuals = {
     render: render,
+    openDoc: openDoc,
     extractInfo: extractInfo, buildSpec: buildSpec, validateSpec: validateSpec,
     extractFromFile: extractFromFile,
     listDocs: function () { return docs.slice(); },

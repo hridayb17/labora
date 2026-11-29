@@ -6,13 +6,138 @@
 (function () {
   'use strict';
 
+  // Event types (Phase 3): the original four plus pre/post-lab
+  // deadlines, reports, practical exams, assignments, meetings and
+  // study sessions. An unknown type from an old event still renders —
+  // typeLabel falls back to the stored string.
   var TYPE_COLORS = {
     lab: '#46E8B1',        // mint
     lecture: '#A28AFF',    // violet
     deadline: '#F3B96B',   // gold
-    experiment: '#7ED957'  // green-ish
+    experiment: '#7ED957', // green-ish
+    prelab: '#6EC6FF',     // blue
+    postlab: '#9AA5B1',    // grey
+    report: '#FF8A7A',     // coral
+    exam: '#E8B1FF',       // pink-violet
+    assignment: '#F3B96B', // gold (label distinguishes it from deadline)
+    meeting: '#9AA5B1',    // grey (label distinguishes it from post-lab)
+    study: '#6EC6FF'       // blue (label distinguishes it from pre-lab)
   };
-  var TYPE_LABELS = { lab: 'Lab', lecture: 'Lecture', deadline: 'Deadline', experiment: 'Experiment' };
+  var TYPE_LABELS = { lab: 'Lab', lecture: 'Lecture', deadline: 'Deadline', experiment: 'Experiment', prelab: 'Pre-lab deadline', postlab: 'Post-lab deadline', report: 'Lab report', exam: 'Practical exam', assignment: 'Assignment', meeting: 'Meeting', study: 'Study session' };
+  // Event link fields (Phase 3): an event may link to a My Courses
+  // workspace (courseId), an uploaded manual (manualId) and a generated
+  // virtual lab (labId + labTitle). remindMe is an IN-APP reminder
+  // only — Labora has no browser or push notifications, so a reminder
+  // pins the event to the Home dashboard's upcoming list and marks it
+  // with a bell; it never claims to notify outside the app.
+  function normaliseEvent(e) {
+    if (!e || typeof e !== 'object') return null;
+    if (typeof e.id !== 'string' || !e.id) return null;
+    return {
+      id: e.id,
+      title: String(e.title || 'Untitled session').slice(0, 120),
+      course: String(e.course || ''),
+      courseId: String(e.courseId || ''),
+      type: String(e.type || 'lab'),
+      date: String(e.date || ''),
+      time: String(e.time || ''),
+      manualId: String(e.manualId || ''),
+      labId: String(e.labId || ''),
+      labTitle: String(e.labTitle || ''),
+      remindMe: e.remindMe === true
+    };
+  }
+  // Resolve what an event opens: the manual wins when present, because
+  // a generated lab's id ('gen-…') is minted fresh on every Generate
+  // and is not stable across sessions, while the manual id is. A
+  // lab-only event opens its pre/post-lab workflow; a course-only
+  // event opens the course. Pure — exported for tests.
+  function resolveEventLink(ev) {
+    var e = normaliseEvent(ev);
+    if (!e) return { kind: 'none' };
+    if (e.manualId) return { kind: 'manual', manualId: e.manualId, labId: e.labId, labTitle: e.labTitle, courseId: e.courseId };
+    if (e.labId) return { kind: 'lab', labId: e.labId, labTitle: e.labTitle, courseId: e.courseId, manualId: '' };
+    if (e.courseId) return { kind: 'course', courseId: e.courseId };
+    return { kind: 'none' };
+  }
+  function openLinkedEvent(ev) {
+    var link = resolveEventLink(ev);
+    if (link.kind === 'manual' && window.LaboraManuals && typeof window.LaboraManuals.openDoc === 'function') {
+      return window.LaboraManuals.openDoc(link.manualId);
+    }
+    if (link.kind === 'lab' && window.LaboraWorkflow && typeof window.LaboraWorkflow.openForLab === 'function') {
+      return window.LaboraWorkflow.openForLab({ labId: link.labId, labTitle: link.labTitle || (ev && ev.title) || '', courseId: link.courseId || '', manualId: '' });
+    }
+    if (link.kind === 'course' && window.LaboraCourses && typeof window.LaboraCourses.openCourse === 'function') {
+      return window.LaboraCourses.openCourse(link.courseId);
+    }
+    if (link.kind === 'manual' || link.kind === 'lab') { toast('That linked lab did not load — press Retry on the page banner and try again.'); return false; }
+    toast('This event is not linked to a course, manual or lab yet — edit it to add a link.');
+    return false;
+  }
+  // ---- ICS export (pure) ----
+  // One VEVENT per event; all-day when no time is set, otherwise a
+  // 1-hour block from the start time. No invented end times: the
+  // 1-hour default is labelled as such in the description.
+  function icsEscape(s) {
+    return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  }
+  function icsFold(line) {
+    // RFC 5545: lines over 75 octets are folded with CRLF + one space.
+    var out = '';
+    while (line.length > 75) { out += line.slice(0, 75) + '\r\n '; line = line.slice(75); }
+    return out + line;
+  }
+  function buildICS(events, opts) {
+    opts = opts || {};
+    var list = (Array.isArray(events) ? events : []).map(normaliseEvent).filter(Boolean);
+    if (opts.courseId) list = list.filter(function (e) { return e.courseId === opts.courseId; });
+    list.sort(function (a, b) { return ((a.date || '') + ' ' + (a.time || '')) < ((b.date || '') + ' ' + (b.time || '')) ? -1 : 1; });
+    var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    var lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Labora//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+    list.forEach(function (e) {
+      var d = parseDate(e.date);
+      if (!d) return; // undated events cannot be placed on a calendar
+      var start, end;
+      if (e.time && /^\d{2}:\d{2}/.test(e.time)) {
+        var hm = e.time.split(':');
+        start = e.date.replace(/-/g, '') + 'T' + hm[0] + hm[1] + '00';
+        var endH = (parseInt(hm[0], 10) + 1) % 24;
+        end = e.date.replace(/-/g, '') + 'T' + String(endH).padStart(2, '0') + hm[1] + '00';
+      } else {
+        start = e.date.replace(/-/g, '');
+        var next = new Date(d); next.setDate(next.getDate() + 1);
+        end = dateKey(next).replace(/-/g, '');
+      }
+      var desc = typeLabel(e.type) + (e.course ? ' · ' + e.course : '') +
+        (e.labTitle ? ' · Lab: ' + e.labTitle : '') +
+        (e.time ? '' : '') +
+        (e.time && /^\d{2}:\d{2}/.test(e.time) ? '' : ' · All-day event') +
+        (e.time && /^\d{2}:\d{2}/.test(e.time) ? ' · Ends 1 hour after the start time (Labora default — edit the end time in your calendar app if it runs longer)' : '');
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:' + e.id + '@labora');
+      lines.push('DTSTAMP:' + stamp);
+      lines.push('DTSTART' + (e.time ? '' : ';VALUE=DATE') + ':' + start);
+      lines.push('DTEND' + (e.time ? '' : ';VALUE=DATE') + ':' + end);
+      lines.push('SUMMARY:' + icsEscape(e.title));
+      lines.push('DESCRIPTION:' + icsEscape(desc));
+      lines.push('END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    return lines.map(icsFold).join('\r\n') + '\r\n';
+  }
+  function downloadICS(events, opts, filename) {
+    try {
+      var text = buildICS(events, opts);
+      var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = filename || 'labora-calendar.ics';
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+      return true;
+    } catch (e) { toast('Calendar export failed in this browser.'); return false; }
+  }
   var WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'];
@@ -38,6 +163,9 @@
   function ensureArrays() {
     var s = state();
     if (!Array.isArray(s.events)) s.events = [];
+    // Phase 3: normalise stored events so old events (no link fields)
+    // and new ones share one shape; nothing is dropped.
+    s.events = s.events.map(normaliseEvent).filter(Boolean);
     if (!Array.isArray(s.notes)) s.notes = [];
     if (!Array.isArray(s.projects)) s.projects = [];
     if (!s.profile || typeof s.profile !== 'object') s.profile = {};
@@ -142,6 +270,7 @@
           : 'border-left: 4px solid ' + typeColor(e.type) + ';';
         return '<div class="home-session" style="' + style + '">' +
           '<strong>' + esc(e.title) + '</strong>' +
+          (e.remindMe ? ' <span title="Reminder set — this event is pinned to your upcoming list. Labora has no browser or push notifications.">🔔</span>' : '') +
           (isToday ? ' <span class="badge-today">Today</span>' : '') +
           '<span class="muted"> — ' + fmtDate(e.date) +
           (e.time ? ' at ' + fmtTime(e.time) : '') +
@@ -244,16 +373,61 @@
   }
 
   function sessionRow(e) {
+    var link = resolveEventLink(e);
     return '<li class="session-row" style="border-left: 4px solid ' + typeColor(e.type) + ';">' +
       '<div class="session-main"><strong>' + esc(e.title) + '</strong>' +
+      (e.remindMe ? ' <span title="Reminder set — pinned to your Home upcoming list. Labora has no browser or push notifications.">🔔</span>' : '') +
       '<span class="muted"> ' + fmtDate(e.date) +
       (e.time ? ' at ' + fmtTime(e.time) : '') +
       (e.course ? ' · ' + esc(e.course) : '') + '</span> ' +
-      '<span class="type-tag" style="background:' + typeColor(e.type) + ';">' + esc(typeLabel(e.type)) + '</span></div>' +
+      '<span class="type-tag" style="background:' + typeColor(e.type) + ';">' + esc(typeLabel(e.type)) + '</span>' +
+      (e.labTitle ? ' <span class="muted">· ' + esc(e.labTitle) + '</span>' : '') + '</div>' +
       '<div class="session-actions">' +
+      (link.kind !== 'none' ? '<button type="button" class="btn-small" data-open-event="' + esc(e.id) + '">Open ' + (link.kind === 'manual' ? 'lab' : link.kind === 'lab' ? 'workflow' : 'course') + ' →</button> ' : '') +
       '<button type="button" class="btn-small" data-edit-event="' + esc(e.id) + '">Edit</button> ' +
       '<button type="button" class="btn-small btn-danger" data-delete-event="' + esc(e.id) + '">Delete</button>' +
       '</div></li>';
+  }
+
+  // Options for the event form's Manual picker (uploaded manuals) and
+  // Lab picker (generated labs assigned to a course, plus the lab
+  // currently open in Manual-to-Lab). Labels carry the course name so
+  // two labs with the same title stay distinguishable.
+  function manualOptionsHtml(selectedId) {
+    var opts = '<option value="">— No manual —</option>';
+    var docs = [];
+    try { if (window.LaboraManuals && typeof window.LaboraManuals.listDocs === 'function') docs = window.LaboraManuals.listDocs(); } catch (e) { docs = []; }
+    docs.forEach(function (d) {
+      var label = d.name;
+      try { if (window.LaboraManuals && typeof window.LaboraManuals.docLabel === 'function') label = window.LaboraManuals.docLabel(d, docs); } catch (e) { /* keep the plain name */ }
+      opts += '<option value="' + esc(d.id) + '"' + (d.id === selectedId ? ' selected' : '') + '>' + esc(label) + '</option>';
+    });
+    return opts;
+  }
+  function labOptionsHtml(selectedId) {
+    var opts = '<option value="">— No lab —</option>';
+    var seen = {};
+    function addLab(id, title, courseName) {
+      if (!id || seen[id]) return; seen[id] = true;
+      opts += '<option value="' + esc(id) + '"' + (id === selectedId ? ' selected' : '') + ' data-lab-title="' + esc(title) + '">' + esc(title) + (courseName ? ' (' + esc(courseName) + ')' : '') + '</option>';
+    }
+    try {
+      if (window.LaboraCourses && typeof window.LaboraCourses.list === 'function') {
+        window.LaboraCourses.list().forEach(function (c) {
+          var cname = '';
+          try { cname = window.LaboraCourses.displayName(c); } catch (e) { cname = c.name || ''; }
+          (c.labs || []).forEach(function (l) { addLab(l.id, l.title, cname); });
+          (c.sessions || []).forEach(function (s) { if (s.labId) addLab(s.labId, s.labTitle || s.title, cname); });
+        });
+      }
+    } catch (e) { /* no course labs available */ }
+    try {
+      if (window.LaboraManuals && typeof window.LaboraManuals.getCurrentSpec === 'function') {
+        var spec = window.LaboraManuals.getCurrentSpec();
+        if (spec && spec.id) addLab(spec.id, spec.title, 'Manual-to-Lab');
+      }
+    } catch (e) { /* no current spec */ }
+    return opts;
   }
 
   function renderCalendar() {
@@ -309,17 +483,36 @@
       (inRange.length
         ? '<ul class="session-list">' + inRange.map(sessionRow).join('') + '</ul>'
         : '<p class="muted">No sessions in this view yet.</p>') +
+      '<h3>Reminders</h3>' +
+      (function () {
+        var rem = upcomingEvents().filter(function (e) { return e.remindMe; });
+        if (!rem.length) return '<p class="muted">No reminders set. Tick “Remind me” on a session and it is pinned to your Home dashboard’s upcoming list — Labora has no browser or push notifications, so nothing is sent outside the app.</p>';
+        return '<ul class="session-list">' + rem.map(function (e) {
+          return '<li class="session-row" style="border-left: 4px solid ' + typeColor(e.type) + ';"><div class="session-main">🔔 <strong>' + esc(e.title) + '</strong><span class="muted"> ' + fmtDate(e.date) + (e.time ? ' at ' + fmtTime(e.time) : '') + (e.course ? ' · ' + esc(e.course) : '') + '</span></div>' +
+            '<div class="session-actions">' + (resolveEventLink(e).kind !== 'none' ? '<button type="button" class="btn-small" data-open-event="' + esc(e.id) + '">Open →</button> ' : '') + '<button type="button" class="btn-small" data-edit-event="' + esc(e.id) + '">Edit</button></div></li>';
+        }).join('') + '</ul>';
+      })() +
+      '<h3>Export calendar</h3>' +
+      '<p class="muted">Download your events as an .ics file and import it into Google Calendar, Apple Calendar or Outlook. Timed events export as a 1-hour block (Labora’s default — adjust the end time in your calendar app if the session runs longer); all-day events export as full days.</p>' +
+      '<div class="row"><button type="button" class="btn" id="cal-export-all">Download all events (.ics)</button> ' +
+      '<label style="display:inline-flex;gap:6px;align-items:center">Per course <select id="cal-export-course">' +
+        '<option value="">— pick a course —</option>' +
+        (window.LaboraCourses && window.LaboraCourses.list ? window.LaboraCourses.list().map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(window.LaboraCourses.displayName(c)) + '</option>'; }).join('') : '') +
+      '</select></label> <button type="button" class="btn" id="cal-export-course-btn">Download course (.ics)</button></div>' +
       '<h3>' + (editing ? 'Edit session' : 'Add a session') + '</h3>' +
       '<form id="event-form" class="form-stack">' +
         '<label>Title <input type="text" name="title" required maxlength="120" placeholder="e.g. MBG*3350 lab — qPCR" value="' + esc(editing ? editing.title : '') + '"></label>' +
         '<label>Course <select name="courseId">' + courseOptions + '</select></label>' +
+        '<label>Manual (optional) <select name="manualId">' + manualOptionsHtml(editing ? (editing.manualId || '') : '') + '</select></label>' +
+        '<label>Generated lab (optional) <select name="labId">' + labOptionsHtml(editing ? (editing.labId || '') : '') + '</select></label>' +
         '<label>Type <select name="type">' +
           Object.keys(TYPE_LABELS).map(function (t) {
-            return '<option value="' + t + '"' + ((editing ? editing.type : 'lab') === t ? ' selected' : '') + '>' + esc(typeLabel(t)) + '</option>';
+            return '<option value="' + t + '"' + ((editing ? editing.type : 'lab') === t ? ' selected' : '') + '>' + esc(TYPE_LABELS[t]) + '</option>';
           }).join('') +
         '</select></label>' +
         '<label>Date <input type="date" name="date" required value="' + esc(editing ? editing.date : '') + '"></label>' +
         '<label>Time <input type="time" name="time" value="' + esc(editing ? (editing.time || '') : '') + '"></label>' +
+        '<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="remindMe" value="1"' + (editing && editing.remindMe ? ' checked' : '') + ' style="margin-top:4px"> <span>Remind me — pin this event to the Home dashboard’s upcoming list.<br><span class="muted">In-app only: Labora has no browser or push notifications, so this never sends anything outside the app.</span></span></label>' +
         '<div class="form-actions">' +
           '<button type="submit" class="btn-primary">' + (editing ? 'Save changes' : 'Add session') + '</button>' +
           (editing ? ' <button type="button" class="btn-small" data-cancel-edit>Cancel</button>' : '') +
@@ -363,13 +556,38 @@
         if (titleInput) titleInput.focus();
       });
     });
+    // Deep links: an event chip, or its Open button, opens the linked
+    // manual (regenerating its virtual lab), the lab workflow, or the
+    // course. An unlinked event says so instead of going nowhere.
+    function openEventById(id) {
+      var ev = state().events.filter(function (e) { return e.id === id; })[0];
+      if (ev) openLinkedEvent(ev);
+    }
+    host.querySelectorAll('[data-open-event]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) { ev.stopPropagation(); openEventById(btn.getAttribute('data-open-event')); });
+    });
+    host.querySelectorAll('.cal-chip[data-event-id]').forEach(function (chip) {
+      chip.addEventListener('click', function (ev) { ev.stopPropagation(); openEventById(chip.getAttribute('data-event-id')); });
+    });
+    var exportAllBtn = $('cal-export-all');
+    if (exportAllBtn) exportAllBtn.addEventListener('click', function () {
+      if (downloadICS(state().events, {}, 'labora-calendar.ics')) toast('Calendar exported — ' + state().events.length + ' event' + (state().events.length === 1 ? '' : 's') + ' in the .ics file.');
+    });
+    var exportCourseBtn = $('cal-export-course-btn');
+    if (exportCourseBtn) exportCourseBtn.addEventListener('click', function () {
+      var sel = $('cal-export-course');
+      var courseId = sel ? sel.value : '';
+      if (!courseId) { toast('Pick a course first.'); return; }
+      var n = state().events.filter(function (e) { return e.courseId === courseId; }).length;
+      if (downloadICS(state().events, { courseId: courseId }, 'labora-calendar-' + courseId + '.ics')) toast('Course calendar exported — ' + n + ' event' + (n === 1 ? '' : 's') + ' in the .ics file.');
+    });
     var cancelBtn = host.querySelector('[data-cancel-edit]');
     if (cancelBtn) cancelBtn.addEventListener('click', function () {
       editingEventId = null; render();
     });
     host.querySelectorAll('.cal-cell[data-date]').forEach(function (cell) {
       cell.addEventListener('click', function (ev) {
-        if (ev.target.closest('[data-edit-event],[data-delete-event]')) return;
+        if (ev.target.closest('[data-edit-event],[data-delete-event],[data-open-event],.cal-chip')) return;
         var d = parseDate(cell.getAttribute('data-date'));
         if (!d) return;
         calCursor = d; calView = 'day'; render();
@@ -398,9 +616,22 @@
         courseId: courseId,
         type: String(fd.get('type') || 'lab'),
         date: date,
-        time: String(fd.get('time') || '').trim()
+        time: String(fd.get('time') || '').trim(),
+        manualId: String(fd.get('manualId') || '').trim(),
+        labId: String(fd.get('labId') || '').trim(),
+        labTitle: '',
+        remindMe: fd.get('remindMe') === '1'
       };
+      // Keep the lab's display title with the event so the calendar can
+      // name it without depending on the course workspace still existing.
+      if (data.labId) {
+        var labSel = form.querySelector('select[name="labId"]');
+        var labOpt = labSel ? labSel.querySelector('option[value="' + data.labId.replace(/"/g, '') + '"]') : null;
+        data.labTitle = labOpt ? (labOpt.getAttribute('data-lab-title') || labOpt.textContent || '') : (editing ? editing.labTitle || '' : '');
+      }
       if (editing) {
+        // Editing an event keeps its links unless the form changed them;
+        // the selects above always carry the current values.
         Object.assign(editing, data);
         toast('Session updated.');
       } else {
@@ -1113,6 +1344,10 @@
 
   window.LaboraWork = {
     render: render,
+    // Calendar (Phase 3): link resolution + ICS export, pure, for tests.
+    resolveEventLink: resolveEventLink, openLinkedEvent: openLinkedEvent,
+    normaliseEvent: normaliseEvent, buildICS: buildICS, icsEscape: icsEscape,
+    TYPE_LABELS: TYPE_LABELS, TYPE_COLORS: TYPE_COLORS,
     // Notebook 2.0 pure model, exported for tests.
     migrateNote: migrateNote, sanitiseNote: sanitiseNote, buildNote: buildNote,
     updateNote: updateNote, restoreVersion: restoreVersion,

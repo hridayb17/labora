@@ -56,6 +56,17 @@ function show(sec,sub){document.querySelectorAll('.page').forEach(p=>p.classList
      else if(!m||typeof m.render!=='function'){showModuleError(mod,moduleMissingDetail(mod));}
      else if(hostsEmpty(mod.hosts)){showModuleError(mod,mod.name.replace('Labora','')+' did not finish loading. Press Retry to load it again.');}
    }catch(e){console.error('Labora: re-render failed for '+sec,e);}
+   // Results Analyzer is a second module on the Analyse page: re-render
+   // it too when its host is empty, and say so when it never loaded.
+   if(sec==='analyse'){
+     try{
+       var rh=document.querySelector('#results-analyzer');
+       if(rh&&!rh.innerHTML.trim()){
+         if(window.LaboraResults&&typeof window.LaboraResults.render==='function')window.LaboraResults.render();
+         else{var rmod=MODULES.find(function (m) { return m.name === 'LaboraResults'; });if(rmod)showModuleError(rmod,moduleMissingDetail(rmod));}
+       }
+     }catch(e){console.error('Labora: re-render failed for Results Analyzer',e);}
+   }
  }
  // data-sub="calendar"/"profile" (and the home "Open Calendar" button):
  // land on that section instead of the top of the My work page.
@@ -84,6 +95,7 @@ var MODULES=[
  {name:'LaboraInstruments',file:'instruments.js',hosts:['#instrument-list']},
  {name:'LaboraExperiments',file:'experiments.js',hosts:['#exp-list']},
  {name:'LaboraAnalyze',file:'analyze.js',hosts:['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz']},
+ {name:'LaboraResults',file:'results.js',hosts:['#results-analyzer']},
  {name:'LaboraManuals',file:'manuals.js',hosts:['#manual-upload','#manual-list']},
  {name:'LaboraExams',file:'exams.js',hosts:['#exams']},
  {name:'LaboraCourses',file:'courses.js',hosts:['#courses']},
@@ -366,7 +378,7 @@ function retryModules(){
      ?'<p><strong>'+escHtml(lastResult.title)+'</strong></p><p class="muted">Saved '+escHtml(noteDate(lastResult))+'</p><div class="row"><button class="btn primary" data-dash-goto="'+(/Play Lab/.test(lastResult.title)?'play':'experiments')+'">'+(/Play Lab/.test(lastResult.title)?'Back to Play Lab →':'Back to Experiments →')+'</button></div>'
      :'<p class="muted">No experiment or game result saved yet.</p><div class="row"><button class="btn primary" data-dash-goto="play">Play Titration →</button><button class="btn" data-dash-goto="experiments">Try an experiment</button></div>')+'</div>'+
    '<div class="card dash-card"><h3>Upcoming sessions</h3>'+(upcoming.length
-     ?'<ul class="dash-list">'+upcoming.slice(0,3).map(function(e){return '<li><strong>'+escHtml(e.title)+'</strong> <span class="muted">'+escHtml(fmtDay(e.date))+(e.time?' · '+escHtml(e.time):'')+'</span></li>';}).join('')+'</ul><button class="btn" data-dash-goto="work" data-dash-sub="calendar">Open Calendar →</button>'
+     ?'<ul class="dash-list">'+upcoming.slice(0,3).map(function(e){return '<li><strong>'+escHtml(e.title)+'</strong>'+(e.remindMe?' 🔔':'')+' <span class="muted">'+escHtml(fmtDay(e.date))+(e.time?' · '+escHtml(e.time):'')+'</span></li>';}).join('')+'</ul><button class="btn" data-dash-goto="work" data-dash-sub="calendar">Open Calendar →</button>'
      :'<p class="muted">No upcoming sessions. Add a lab, lecture or deadline in Calendar.</p><button class="btn" data-dash-goto="work" data-dash-sub="calendar">Open Calendar →</button>')+'</div>'+
    '<div class="card dash-card"><h3>Your Notebook</h3>'+(notes.length
      ?'<ul class="dash-list">'+notes.slice(0,3).map(function(n){return '<li><strong>'+escHtml(n.title)+'</strong> <span class="muted">'+escHtml(noteDate(n))+'</span></li>';}).join('')+'</ul><p class="muted">'+notes.length+' note'+(notes.length===1?'':'s')+' saved.</p><button class="btn" data-dash-goto="work" data-dash-sub="notebook">Open Notebook →</button>'
@@ -412,12 +424,12 @@ function init(){
   ['🧬','Molecular View','17 animated diagrams — replication, PCR, titration, the gel, mitosis and more.','learn','mol-stage'],
   ['📚','Lab Concepts','Concepts and techniques across every bio major, each linked to the tool that teaches it.','concepts',''],
   ['🧮','Scientific Toolkit','Molarity, dilutions, RCF, Beer–Lambert, stoichiometry and yield — with working shown.','learn','toolkit'],
-  ['📊','Results Analyzer','Compare your real results with your expected ones.','analyse','results-analyzer-soon'],
+  ['📊','Results Analyzer','Compare your real results with your expected ones.','analyse','results-analyzer'],
   ['💻','R Code Lab','Real R in your browser — ΔΔCt, standard curves, gel sizing and t-tests.','analyse','r-lab'],
   ['📄','Manual-to-Lab','Turn your lab manual into a virtual lab. Live now, rule-based, nothing invented.','manuals',''],
   ['✨','Lab AI','Your future lab partner — an assistant built for lab science.','labai',''],
   ['📓','My Workspace','Notebook, projects, calendar and profile — your saved work in one place.','work','']
- ].map(([ic,t,d,s,sub])=>`<div class="card feature-card"><div class="feature-ico" aria-hidden="true">${ic}</div><h3>${t}</h3><p>${d}</p>${(t==='Lab AI'||t==='Results Analyzer')?'<p><span class="badge concept-nosim">Coming soon</span></p>':''}${t==='Lab Concepts'?'<p><span class="badge concept-sim">New</span></p>':''}<button class="btn" data-nav="${s}"${sub?` data-sub="${sub}"`:''}>Open →</button></div>`).join('');
+ ].map(([ic,t,d,s,sub])=>`<div class="card feature-card"><div class="feature-ico" aria-hidden="true">${ic}</div><h3>${t}</h3><p>${d}</p>${(t==='Lab AI')?'<p><span class="badge concept-nosim">Coming soon</span></p>':''}${t==='Lab Concepts'?'<p><span class="badge concept-sim">New</span></p>':''}<button class="btn" data-nav="${s}"${sub?` data-sub="${sub}"`:''}>Open →</button></div>`).join('');
  hc.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>{show(b.dataset.nav,b.dataset.sub);if(b.dataset.sub==='calendar'&&Labora.renderCalendar)Labora.renderCalendar();}));}
  // Render each module in isolation, then VERIFY: one module throwing (or
  // never loading) must never blank out the rest, and a missing module is
