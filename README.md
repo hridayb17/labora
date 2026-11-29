@@ -77,6 +77,38 @@ curl -c jar2.txt -X POST localhost:3000/api/auth/login \
 curl -b jar2.txt localhost:3000/api/data   # should show xp 50 + the note
 ```
 
+## Virtual Practical Exams + rule-based assessments (Phase 2, part 2)
+
+- **Four modes** (Learn → Practical Exams & Practice Assessments, and from a
+  generated lab's page): Guided Practice (help throughout), Independent
+  Practice (hints on request), Practical Exam (no hints, feedback at the
+  end), Timed Challenge (adjustable 5–120 min countdown, auto-submit).
+  Ten assessable topics (equipment identification, instrument selection,
+  measurement, calculations, concepts, graphs, controls, recognising
+  mistakes, results, safety) and ten question types (multiple-choice,
+  multiple-select with partial credit, true/false, short-answer with
+  keyword checking, calculation, diagram labelling, graph interpretation,
+  molecular-visualisation links into Molecular View 2.0, practical
+  exercises in the Virtual Lab, reasoning).
+- **Rule-based, not AI.** Assessments are generated deterministically from
+  the student's own uploaded manual (extracted concepts, equipment, steps,
+  calculations, safety, controls — same manual + same settings = same
+  questions) plus Labora's validated question bank. Manual-derived answers
+  are sentences copied verbatim from the manual or numbers used with the
+  manual's own formula. Every assessment is labelled practice — never
+  claimed to be real exam questions.
+- **Reports** show the score, every question with its explanation,
+  strengths, areas needing revision, instrument-specific progress,
+  calculation performance, recurring misunderstandings (wrong answers
+  tracked by concept across attempts) and recommended practice activities
+  with deep links. Results are saved to the Notebook and to
+  `state.progress` (history + misunderstandings). XP is fixed for
+  completion (Practical Exam / Timed +10, Guided / Independent +5, once
+  per mode per day) — never proportional to the score.
+- **Not certification.** The exam page and every report state plainly that
+  virtual performance is NOT accredited certification or proof of physical
+  lab competency.
+
 ## Deploy
 
 ### 1. Push to GitHub
@@ -145,6 +177,8 @@ git push -u origin main
 | `instruments.js` | Virtual Lab: 12 simulated instruments |
 | `experiments.js` | Guided experiments: 10 experiments |
 | `analyze.js` | Gel Scan, R Code Lab, Toolkit, Molecular View, quiz |
+| `manuals.js` | Manual-to-Lab: uploads, rule-based extraction, validated spec, guided session |
+| `exams.js` | Virtual Practical Exams + rule-based personalised assessments |
 | `daily.js` | Everyday features: Daily Lab Challenge, Concept of the Day, Quick Drills |
 | `work.js` | "My work" modules: Calendar, Notebook, Projects, Profile (+ Home "Next up") |
 | `package.json` | Dependencies (`express`, `bcryptjs`, `jsonwebtoken`, `pg`) + `start` script |

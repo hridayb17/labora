@@ -262,7 +262,7 @@ app.delete('/api/documents/:id', auth, async (req, res) => {
 const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
   'instruments.js', 'experiments.js', 'analyze.js', 'daily.js', 'work.js',
-  'registry.js', 'manuals.js',
+  'registry.js', 'manuals.js', 'exams.js',
   'sitemap.xml', 'robots.txt',
 ]);
 // Vendored browser builds (copied from the npm packages listed in

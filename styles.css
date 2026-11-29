@@ -351,3 +351,8 @@ body[data-mode="expert"] .stage-inner.show-proc .exp-steps,body[data-mode="exper
 .mol-readout{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
 .mol-readout table{margin-top:8px}
 .mol-fallback{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:10px}
+
+/* ===== Virtual Practical Exams (2.0.0-phase2 part 2) ===== */
+.exam-mode input{width:auto;margin-right:6px}
+#exam-timer{color:var(--gold)}
+#exam-answer .btn{width:100%;max-width:640px}

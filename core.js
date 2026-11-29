@@ -70,6 +70,7 @@ var MODULES=[
  {name:'LaboraExperiments',file:'experiments.js',hosts:['#exp-list']},
  {name:'LaboraAnalyze',file:'analyze.js',hosts:['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz']},
  {name:'LaboraManuals',file:'manuals.js',hosts:['#manual-upload','#manual-list']},
+ {name:'LaboraExams',file:'exams.js',hosts:['#exams']},
  {name:'LaboraDaily',file:'daily.js',hosts:['#daily-challenge','#concept-day','#daily-drills']},
  {name:'LaboraWork',file:'work.js',hosts:['#notebook','#calendar','#profile']}
 ];

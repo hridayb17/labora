@@ -1082,6 +1082,7 @@
       '<h3>Molecular view</h3>' + molHtml +
       '<h3>Simulated observations (from Labora\u2019s existing models only)</h3>' + obsHtml +
       '<div class="row"><button class="btn primary" type="button" id="m-enter">Enter My Virtual Lab →</button>' +
+      '<button class="btn" type="button" id="m-exam">Take a practical exam on this lab →</button>' +
       '<button class="btn" type="button" id="m-save-spec">Save lab summary to Notebook</button></div>' +
       '<div id="m-session"></div>';
 
@@ -1122,6 +1123,10 @@
       L.saveNote('Manual-to-Lab: ' + s.title, lines.join('\n'));
     });
     $('#m-enter', host).addEventListener('click', function () { renderSession($('#m-session')); });
+    $('#m-exam', host).addEventListener('click', function () {
+      if (window.LaboraExams && typeof window.LaboraExams.openForManual === 'function') window.LaboraExams.openForManual(s);
+      else { L.show('learn'); L.toast('Practical Exams are in the Learn section.'); }
+    });
   }
 
   function renderSession(host) {
@@ -1229,6 +1234,8 @@
     render: render,
     extractInfo: extractInfo, buildSpec: buildSpec, validateSpec: validateSpec,
     extractFromFile: extractFromFile,
+    getCurrentSpec: function () { return currentSpec; },
+    getCurrentAnalysis: function () { return currentAnalysis; },
     SPEC_VERSION: SPEC_VERSION, MAX_TOTAL_BYTES: MAX_TOTAL_BYTES,
     TOOLKIT_IDS: TOOLKIT_IDS, MOL_IDS: MOL_IDS
   };
