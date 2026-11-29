@@ -99,6 +99,7 @@ var MODULES=[
  {name:'LaboraManuals',file:'manuals.js',hosts:['#manual-upload','#manual-list']},
  {name:'LaboraExams',file:'exams.js',hosts:['#exams']},
  {name:'LaboraCourses',file:'courses.js',hosts:['#courses']},
+ {name:'LaboraBuilder',file:'builder.js',hosts:['#builder']},
  {name:'LaboraWorkflow',file:'workflow.js',hosts:['#workflow','#prepare-next']},
  {name:'LaboraConcepts',file:'concepts.js',hosts:['#concepts']},
  {name:'LaboraDaily',file:'daily.js',hosts:['#daily-challenge','#concept-day','#daily-drills']},
@@ -186,7 +187,7 @@ function retryModules(){
  // Home dashboard: a practical workspace built only from the student's
  // own saved data (state.notes / state.events / state.progress). Empty
  // states say what is missing and where to add it — nothing is invented.
- var INS_NAMES={microscope:'Microscope',pipette:'Micropipette',spectro:'Spectrophotometer',titration:'Titration',gel:'Gel Electrophoresis',chrom:'Chromatography',enzyme:'Enzyme Kinetics',centrifuge:'Centrifuge',pcr:'PCR / Thermal Cycler',phmeter:'pH Meter',balance:'Analytical Balance',dnaviewer:'DNA Viewer'};
+ var INS_NAMES={microscope:'Microscope',pipette:'Micropipette',spectro:'Spectrophotometer',titration:'Titration',gel:'Gel Electrophoresis',chrom:'Chromatography',enzyme:'Enzyme Kinetics',centrifuge:'Centrifuge',pcr:'PCR / Thermal Cycler',phmeter:'pH Meter',balance:'Analytical Balance',distillation:'Distillation Apparatus',dnaviewer:'DNA Viewer'};
  function escHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
  function fmtDay(ds){try{var d=new Date(ds+'T00:00:00');return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});}catch(e){return ds;}}
  // ---- Personalised dashboard (Phase 3): pure derivations from saved state ----
@@ -418,7 +419,7 @@ function init(){
  setMode(state.mode||'beginner',true);
  const hc=document.getElementById('home-cards');
  if(hc){hc.innerHTML=[
-  ['🔬','Virtual Lab','12 simulated instruments — titration and chromatography beside PCR, gels and the microscope.','lab',''],
+  ['🔬','Virtual Lab','13 simulated instruments — titration and chromatography beside PCR, gels and the microscope.','lab',''],
   ['🎮','Play Lab','10 drag-and-drop bench games — titration, Gram staining, PCR setup, dilution and plating.','play',''],
   ['🧪','Guided Experiments','10 step-by-step experiments with real calculations — qPCR, DNA purity, enzyme kinetics, Bradford.','experiments',''],
   ['🧬','Molecular View','17 animated diagrams — replication, PCR, titration, the gel, mitosis and more.','learn','mol-stage'],
@@ -427,6 +428,7 @@ function init(){
   ['📊','Results Analyzer','Compare your real results with your expected ones.','analyse','results-analyzer'],
   ['💻','R Code Lab','Real R in your browser — ΔΔCt, standard curves, gel sizing and t-tests.','analyse','r-lab'],
   ['📄','Manual-to-Lab','Turn your lab manual into a virtual lab. Live now, rule-based, nothing invented.','manuals',''],
+  ['🛠️','Lab Builder','Build your own virtual lab from Labora\u2019s real instruments — bench, samples, steps and checkpoints.','builder',''],
   ['✨','Lab AI','Your future lab partner — an assistant built for lab science.','labai',''],
   ['📓','My Workspace','Notebook, projects, calendar and profile — your saved work in one place.','work','']
  ].map(([ic,t,d,s,sub])=>`<div class="card feature-card"><div class="feature-ico" aria-hidden="true">${ic}</div><h3>${t}</h3><p>${d}</p>${(t==='Lab AI')?'<p><span class="badge concept-nosim">Coming soon</span></p>':''}${t==='Lab Concepts'?'<p><span class="badge concept-sim">New</span></p>':''}<button class="btn" data-nav="${s}"${sub?` data-sub="${sub}"`:''}>Open →</button></div>`).join('');

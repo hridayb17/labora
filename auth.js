@@ -78,6 +78,12 @@
         if (window.LaboraCourses && window.LaboraCourses.refreshFromServer) {
           return window.LaboraCourses.refreshFromServer().catch(function () {});
         }
+      })
+      // Custom labs live in their own store too (/api/custom-labs).
+      .then(function () {
+        if (window.LaboraBuilder && window.LaboraBuilder.refreshFromServer) {
+          return window.LaboraBuilder.refreshFromServer().catch(function () {});
+        }
       });
   }
 

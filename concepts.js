@@ -24,7 +24,7 @@
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
-  var DISCIPLINES = ['Molecular Biology', 'Genetics', 'Cell Biology', 'Microbiology', 'Biochemistry', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics'];
+  var DISCIPLINES = ['Molecular Biology', 'Genetics', 'Cell Biology', 'Microbiology', 'Biochemistry', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics', 'Environmental Science', 'Food Science'];
 
   // Link kinds:
   //   instrument -> Virtual Lab instrument (LaboraInstruments.open)
@@ -479,12 +479,12 @@
     {
       id: 'distillation', title: 'Distillation', kind: 'technique',
       disciplines: ['Organic Chemistry', 'Analytical Chemistry'],
-      sim: false,
-      summary: 'Distillation separates liquids by boiling point: the mixture is heated, the more volatile component vaporizes first, the vapour is condensed, and the distillate is collected. Simple distillation works when the boiling points are far apart; fractional distillation adds a column of surfaces where vapour condenses and re-vaporizes many times, separating liquids whose boiling points are close. The thermometer must sit at the still head, in the vapour path — not in the boiling liquid — or the reading is wrong.',
+      sim: true,
+      summary: 'Distillation separates liquids by boiling point: the mixture is heated, the more volatile component vaporizes first, the vapour is condensed, and the distillate is collected. Simple distillation works when the boiling points are far apart; fractional distillation adds a column of surfaces where vapour condenses and re-vaporizes many times, separating liquids whose boiling points are close. The thermometer must sit at the still head, in the vapour path — not in the boiling liquid — or the reading is wrong. Ethanol boils at 78.4 °C and water at 100 °C, so an ethanol/water mixture gives an ethanol-rich fraction first. One honest limit: ethanol and water form an azeotrope at 95.6% ethanol, so simple distillation can never produce pure ethanol — Labora\u2019s simplified model does not model the azeotrope and caps its ethanol-rich fraction at 90%.',
       formula: null,
       links: [
-        { type: 'instrument', id: 'chrom', label: 'Closest: Chromatography instrument (separation science) →' },
-        { type: 'mol', id: 'chromatography', label: 'Closest: separation in Molecular View →' }
+        { type: 'instrument', id: 'distillation', label: 'Distillation Apparatus instrument →' },
+        { type: 'instrument', id: 'chrom', label: 'Related: Chromatography instrument (separation science) →' }
       ],
       related: ['chromatography', 'extraction', 'recrystallization']
     },
@@ -551,6 +551,39 @@
         { type: 'instrument', id: 'titration', label: 'Closest: an acid–base reaction (Titration) →' }
       ],
       related: ['titration', 'enzyme', 'stoichiometry']
+    },
+    // ---- Environmental Science & Food Science ----
+    // Labora has no simulation for these yet: both entries say so
+    // plainly and link only to the closest real tool.
+    {
+      id: 'water-quality', title: 'Water quality — dissolved oxygen & turbidity', kind: 'concept',
+      disciplines: ['Environmental Science', 'Analytical Chemistry'],
+      sim: false,
+      summary: 'Water quality is judged by measurable properties, not by how the water looks. Dissolved oxygen (DO) is the oxygen available to aquatic life, in mg/L: healthy surface water is usually 6–9 mg/L, and low DO stresses fish and signals organic pollution. Turbidity is how cloudy the water is, from suspended particles scattering light, reported in NTU (nephelometric turbidity units): clear water is below about 5 NTU, and high turbidity can carry pollutants and shield microbes from disinfection. pH matters too — most aquatic life prefers pH 6.5–8.5. Labora does not simulate DO or turbidity meters; the pH Meter measures water pH for real, and the Spectrophotometer is the closest tool for light-based water assays.',
+      formula: null,
+      links: [
+        { type: 'instrument', id: 'phmeter', label: 'Closest: pH Meter instrument (water pH) →' },
+        { type: 'instrument', id: 'spectro', label: 'Closest: Spectrophotometer (light-based assays) →' },
+        { type: 'concept', id: 'titration', label: 'Related: Titration, pH & acid–base →' }
+      ],
+      related: ['titration', 'spectro', 'measurement']
+    },
+    {
+      id: 'food-analysis', title: 'Food analysis — sugar, moisture & weighing', kind: 'concept',
+      disciplines: ['Food Science', 'Analytical Chemistry', 'Biochemistry'],
+      sim: false,
+      summary: 'Food analysis turns a food sample into numbers. Sugar content is read with a refractometer in °Brix — grams of sugar per 100 g of solution, so orange juice at 11 °Brix is about 11% sugar by mass. Moisture content comes from weighing a sample, drying it, and weighing again: moisture % = (mass lost ÷ original mass) × 100. Both rest on the same foundation as every lab measurement — an accurate weighing on an analytical balance (to 0.1 mg) and a careful dilution or titration where the chemistry needs it. Labora does not simulate refractometers or moisture analysers; the Analytical Balance weighs by difference for real, and the Titration instrument is the closest tool for food acidity.',
+      formula: {
+        label: 'Moisture % = (mass lost ÷ original mass) × 100',
+        expr: 'moisture % = (m_lost / m_original) × 100',
+        example: 'Worked example: a 5.0000 g sample dried to 4.2500 g. Mass lost = 5.0000 − 4.2500 = 0.7500 g. Moisture = 0.7500 ÷ 5.0000 × 100 = 15.00%.'
+      },
+      links: [
+        { type: 'instrument', id: 'balance', label: 'Closest: Analytical Balance instrument (weighing by difference) →' },
+        { type: 'instrument', id: 'titration', label: 'Closest: Titration instrument (food acidity) →' },
+        { type: 'concept', id: 'measurement', label: 'Related: Measurement & uncertainty →' }
+      ],
+      related: ['measurement', 'titration', 'dilutions']
     }
   ];
 
@@ -633,7 +666,7 @@
     var host = $('#concepts');
     if (!host) return;
     host.innerHTML =
-      '<p class="muted">Core lab concepts and techniques across every bio major — molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology, organic and analytical chemistry, and bioinformatics. Every formula is a Labora model or a standard textbook formula, and every worked example shows its arithmetic. Entries with no simulation yet say so plainly.</p>' +
+      '<p class="muted">Core lab concepts and techniques across every bio major — molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology, organic and analytical chemistry, bioinformatics, environmental science and food science. Every formula is a Labora model or a standard textbook formula, and every worked example shows its arithmetic. Entries with no simulation yet say so plainly.</p>' +
       '<div class="concept-controls" role="search">' +
       '<label for="concepts-q">Search concepts <input type="search" id="concepts-q" placeholder="e.g. titration, Rf, doubling time, NMR" value="' + esc(state.q) + '"></label>' +
       '<label for="concepts-disc">Discipline <select id="concepts-disc">' +

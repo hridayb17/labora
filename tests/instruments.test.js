@@ -59,14 +59,15 @@ function setInput(window, sel, value) {
   return el;
 }
 
-test('render: equipment library shows all 23 registry instruments, open export kept (manuals.js uses it)', () => {
+test('render: equipment library shows all 28 registry instruments, open export kept (manuals.js uses it)', () => {
   const window = makeWindow();
   window.LaboraInstruments.render();
-  // The library is the whole registry, not just the 12 Virtual Lab
-  // instruments: 12 fully-interactive, 3 simplified (Play Lab), 8
-  // conceptual-only, each labelled with its real model type.
-  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card').length, 23);
-  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card .badge').length, 23);
+  // The library is the whole registry, not just the 13 Virtual Lab
+  // instruments: 12 fully-interactive + 1 simplified distillation in
+  // the Virtual Lab, 3 simplified (Play Lab), 12 conceptual-only,
+  // each labelled with its real model type.
+  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card').length, 28);
+  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card .badge').length, 28);
   assert.ok(window.document.querySelector('#ins-q'), 'search box present');
   assert.ok(window.document.querySelectorAll('.ins-filter').length >= 8, 'category filters present');
   assert.equal(typeof window.LaboraInstruments.open, 'function');
@@ -81,12 +82,12 @@ test('library: conceptual instruments are labelled, not launchable; search and f
   assert.ok(hplc, 'HPLC card present');
   assert.match(hplc.textContent, /Conceptual only/);
   assert.doesNotMatch(hplc.textContent, /Open →/, 'conceptual instruments get no launch button');
-  // Organic Chemistry gets equal weight: chromatography (simulated), NMR, IR.
+  // Organic Chemistry gets equal weight: chromatography, distillation, NMR, IR.
   const orgBtn = Array.prototype.slice.call(window.document.querySelectorAll('.ins-filter'))
     .filter((b) => b.getAttribute('data-cat') === 'Organic Chemistry')[0];
   orgBtn.click();
   const shown = window.document.querySelectorAll('#instrument-list .ins-card');
-  assert.equal(shown.length, 3, 'Organic Chemistry shows chromatography, NMR and IR');
+  assert.equal(shown.length, 4, 'Organic Chemistry shows chromatography, distillation, NMR and IR');
   // Search narrows to the matching instrument (back on All first).
   const allBtn = Array.prototype.slice.call(window.document.querySelectorAll('.ins-filter'))
     .filter((b) => b.getAttribute('data-cat') === 'All')[0];

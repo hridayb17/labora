@@ -1,9 +1,11 @@
-// Labora Virtual Lab — 12 simulated instruments (client-side only, no Lab AI).
+// Labora Virtual Lab — 13 simulated instruments (client-side only, no Lab AI).
 // Every output is computed live from a real model, stated in the panel.
 // No invented numbers: each panel names its model and its assumptions.
 // Step 2 (v1.4.1+): Microscope, Micropipette, Titration, Gel Electrophoresis
-// and Spectrophotometer are deepened into full bench instruments. The other
-// seven keep the generic slider panel. Play Lab games are untouched.
+// and Spectrophotometer are deepened into full bench instruments. Phase 4
+// deepens the pH Meter, Analytical Balance and Chromatography the same way
+// and adds a simplified Distillation apparatus. The other instruments keep
+// the generic slider panel. Play Lab games are untouched.
 (function () {
   "use strict";
   var L = window.Labora;
@@ -135,7 +137,89 @@
     beerLambertC: function (A, eps, l) { return A / (eps * l); },
     linearFit: linearFit,
     absorbanceAt: absorbanceAt,
-    dnaA260: function (concUgMl) { return concUgMl / 50; } // A260 = 1.0 ≈ 50 µg/mL dsDNA
+    dnaA260: function (concUgMl) { return concUgMl / 50; }, // A260 = 1.0 ≈ 50 µg/mL dsDNA
+    // ---- pH meter (two-point calibration, Nernst slope) ----
+    // Electrode model: V = V0 − slope·(pH − 7). The defined electrode in
+    // this model has offset V0 = +8 mV and a true slope of 57.5 mV/pH at
+    // 25 °C (slightly below the ideal Nernst slope — a realistic aged
+    // electrode). Calibration measures two buffers and derives the slope
+    // and offset from them; the sample pH is then read back from its
+    // voltage. Nothing here is a measurement of a real electrode.
+    PH_V0_MV: 8, PH_TRUE_SLOPE_MV: 57.5,
+    idealSlopeAtTemp: function (tempC) { return 59.16 * (tempC + 273.15) / 298.15; }, // Nernst slope, mV/pH
+    electrodeVoltage: function (ph, tempC) {
+      // True slope scales with temperature the same way the ideal slope does.
+      var slope = Models.PH_TRUE_SLOPE_MV * (tempC + 273.15) / 298.15;
+      return Models.PH_V0_MV - slope * (ph - 7);
+    },
+    // Two-point calibration from two measured buffer voltages.
+    // Returns { slope, offset, slopePct } where offset is the voltage at
+    // pH 7 and slopePct is the slope as a % of the ideal Nernst slope.
+    phCalibrate: function (buf1, buf2, tempC) {
+      // buf1/buf2: { ph, mv }. Slope = −(V2 − V1) / (pH2 − pH1) in mV/pH.
+      var slope = -(buf2.mv - buf1.mv) / (buf2.ph - buf1.ph);
+      var offset = buf1.mv + slope * (buf1.ph - 7);
+      return { slope: slope, offset: offset, slopePct: slope / Models.idealSlopeAtTemp(tempC) * 100 };
+    },
+    phFromVoltage: function (mv, cal) { return 7 - (mv - cal.offset) / cal.slope; },
+    phSlopeVerdict: function (slopePct) {
+      return slopePct >= 95 && slopePct <= 105 ? 'good' : slopePct >= 90 && slopePct < 95 ? 'ageing' : 'replace';
+    },
+    // Defined pH samples (model values, not measurements of real samples).
+    PH_SAMPLES: {
+      vinegar: { name: 'Vinegar (5% acetic acid)', ph: 2.40 },
+      lemon: { name: 'Lemon juice', ph: 2.00 },
+      orange: { name: 'Orange juice', ph: 3.50 },
+      milk: { name: 'Milk', ph: 6.70 },
+      water: { name: 'Distilled water', ph: 7.00 },
+      bakingSoda: { name: 'Baking soda solution', ph: 8.30 },
+      soap: { name: 'Soap solution', ph: 10.00 }
+    },
+    // ---- Analytical balance ----
+    BALANCE_CAPACITY_G: 220, BALANCE_READABILITY_G: 0.0001,
+    balanceNet: function (gross, tare) { return parseFloat((Math.round((gross - tare) / Models.BALANCE_READABILITY_G) * Models.BALANCE_READABILITY_G).toFixed(4)); },
+    balanceByDifference: function (massBefore, massAfter) {
+      return parseFloat((Math.round((massBefore - massAfter) / Models.BALANCE_READABILITY_G) * Models.BALANCE_READABILITY_G).toFixed(4));
+    },
+    balanceState: function (gross, doorOpen) {
+      if (gross > Models.BALANCE_CAPACITY_G) return 'overload';
+      if (doorOpen) return 'unstable';
+      return 'stable';
+    },
+    // Defined weighable items (stated masses, not measurements).
+    BALANCE_ITEMS: {
+      boat: { name: 'Empty weighing boat', mass: 12.3456 },
+      nacl: { name: 'Sodium chloride sample', mass: 2.5000 },
+      paper: { name: 'Weighing paper', mass: 0.8500 },
+      beaker: { name: 'Empty 100 mL beaker', mass: 45.6789 },
+      glucose: { name: 'Glucose sample', mass: 5.0000 }
+    },
+    // ---- Distillation (simplified educational model) ----
+    // Defined mixture: 100 mL total — 50 mL ethanol + 50 mL water.
+    // Boiling points: ethanol 78.4 °C, water 100 °C. The still-head
+    // temperature sets which fraction comes over; each fraction's
+    // composition is a defined model value (the azeotrope is ignored —
+    // see the registry assumptions).
+    DISTILL_MIXTURE_ML: 100, DISTILL_ETHANOL_ML: 50, DISTILL_WATER_ML: 50,
+    DISTILL_BP_ETHANOL: 78.4, DISTILL_BP_WATER: 100,
+    distillHeadTemp: function (powerPct) { return Math.min(100, 20 + 0.85 * powerPct); },
+    distillFraction: function (headTempC) {
+      if (headTempC < Models.DISTILL_BP_ETHANOL) return null; // nothing boils yet
+      if (headTempC < 85) return { band: '78.4–85 °C', ethanolPct: 90, waterPct: 10, name: 'Fraction 1 — ethanol-rich' };
+      if (headTempC < 95) return { band: '85–95 °C', ethanolPct: 50, waterPct: 50, name: 'Fraction 2 — mixed' };
+      return { band: '95–100 °C', ethanolPct: 5, waterPct: 95, name: 'Fraction 3 — water-rich' };
+    },
+    // ---- Chromatography (defined TLC system) ----
+    // Silica gel plate, ethyl acetate/hexane 1:1. Defined Rf values:
+    // more polar compounds stick to the silica and travel less far.
+    CHROM_COMPOUNDS: [
+      { id: 'caffeine', name: 'Caffeine', rf: 0.25, polarity: 'most polar of the four' },
+      { id: 'acetaminophen', name: 'Acetaminophen', rf: 0.35, polarity: 'polar' },
+      { id: 'aspirin', name: 'Aspirin', rf: 0.55, polarity: 'moderately polar' },
+      { id: 'ibuprofen', name: 'Ibuprofen', rf: 0.75, polarity: 'least polar of the four' }
+    ],
+    chromRf: function (spotCm, frontCm) { return frontCm > 0 ? spotCm / frontCm : null; },
+    chromSpotDistance: function (rf, frontCm) { return rf * frontCm; }
   };
 
   var INSTRUMENTS = [
@@ -148,8 +232,9 @@
     { id: "enzyme", icon: "⚗️", title: "Enzyme Kinetics", desc: "Michaelis–Menten rate." },
     { id: "centrifuge", icon: "🌀", title: "Centrifuge", desc: "Relative centrifugal force (RCF)." },
     { id: "pcr", icon: "🧫", title: "PCR / Thermal Cycler", desc: "Amplicon copies vs cycles." },
-    { id: "phmeter", icon: "📟", title: "pH Meter", desc: "Two-point calibration and reading." },
-    { id: "balance", icon: "⚖️", title: "Analytical Balance", desc: "Tare and weigh to 0.1 mg." },
+    { id: "phmeter", icon: "📟", title: "pH Meter", desc: "Two-point buffer calibration (slope & offset shown) and sample measurement." },
+    { id: "balance", icon: "⚖️", title: "Analytical Balance", desc: "Tare, weigh to 0.1 mg and weigh by difference." },
+    { id: "distillation", icon: "🌡️", title: "Distillation Apparatus", desc: "Simplified ethanol/water distillation by temperature band." },
     { id: "dnaviewer", icon: "🧬", title: "DNA Viewer", desc: "Sequence, GC%, complement, reverse complement." }
   ];
 
@@ -164,16 +249,18 @@
     microscope: 'Cell Biology', pipette: 'Molecular Biology', spectro: 'Biochemistry',
     titration: 'Analytical Chemistry', gel: 'Molecular Biology', chrom: 'Organic Chemistry',
     enzyme: 'Biochemistry', centrifuge: 'Molecular Biology', pcr: 'Molecular Biology',
-    phmeter: 'Analytical Chemistry', balance: 'Analytical Chemistry', dnaviewer: 'Genetics',
+    phmeter: 'Analytical Chemistry', balance: 'Analytical Chemistry', distillation: 'Organic Chemistry', dnaviewer: 'Genetics',
     'gram-stain': 'Microbiology', vortex: 'Molecular Biology', 'water-bath': 'Molecular Biology',
     hplc: 'Analytical Chemistry', 'mass-spec': 'Analytical Chemistry', 'flow-cytometer': 'Cell Biology',
     autoclave: 'Microbiology', 'incubator-shaker': 'Microbiology', 'minus80-freezer': 'Molecular Biology',
-    nmr: 'Organic Chemistry', 'ir-spectrometer': 'Organic Chemistry'
+    nmr: 'Organic Chemistry', 'ir-spectrometer': 'Organic Chemistry',
+    'do-meter': 'Environmental Science', 'turbidity-meter': 'Environmental Science',
+    refractometer: 'Food Science', 'moisture-analyser': 'Food Science'
   };
-  var LIB_CATS = ['All', 'Molecular Biology', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics'];
-  var DEEPENED = { microscope: 1, pipette: 1, spectro: 1, titration: 1, gel: 1 };
+  var LIB_CATS = ['All', 'Molecular Biology', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics', 'Environmental Science', 'Food Science'];
+  var DEEPENED = { microscope: 1, pipette: 1, spectro: 1, titration: 1, gel: 1, phmeter: 1, balance: 1, chrom: 1, distillation: 1 };
   var LIB_STATE = { q: '', cat: 'All' };
-  var CONCEPT_FOR_INS = { microscope: 'microscopy', pipette: 'pipetting', spectro: 'spectro', titration: 'titration', gel: 'gel', chrom: 'chromatography', enzyme: 'enzyme', centrifuge: 'rcf', pcr: 'pcr', phmeter: 'titration', balance: 'measurement', dnaviewer: 'basepairing' };
+  var CONCEPT_FOR_INS = { microscope: 'microscopy', pipette: 'pipetting', spectro: 'spectro', titration: 'titration', gel: 'gel', chrom: 'chromatography', enzyme: 'enzyme', centrifuge: 'rcf', pcr: 'pcr', phmeter: 'titration', balance: 'measurement', distillation: 'distillation', dnaviewer: 'basepairing' };
   // Distinctive line-art illustration per instrument (SVG/CSS only).
   function insArt(id) {
     var s = {
@@ -188,6 +275,7 @@
       pcr: '<rect x="12" y="18" width="40" height="28" rx="4"/><circle cx="22" cy="32" r="5"/><circle cx="32" cy="32" r="5"/><circle cx="42" cy="32" r="5"/>',
       phmeter: '<rect x="14" y="10" width="36" height="22" rx="4"/><path d="M20 20 h16 M20 25 h10"/><path d="M32 32 v14 M28 46 h8"/>',
       balance: '<path d="M32 12 v36 M14 52 h36"/><path d="M32 16 L16 24 M32 16 L48 24"/><path d="M16 24 a6 6 0 0 0 12 0 z M36 24 a6 6 0 0 0 12 0 z"/>',
+      distillation: '<path d="M24 8 h16 v16 l-6 8 v14 a6 6 0 0 0 12 0 v-6"/><path d="M32 32 L46 40 M46 40 v12 a6 6 0 0 1 -12 0"/><path d="M14 52 h36"/>',
       dnaviewer: '<path d="M22 8 C 42 20, 42 28, 22 32 C 10 36, 10 44, 22 56"/><path d="M42 8 C 22 20, 22 28, 42 32 C 54 36, 54 44, 42 56"/>'
     }[id];
     if (!s) s = '<path d="M24 14 h16 l-3 22 a8 8 0 0 1 -10 0 z"/><path d="M24 14 h16"/>';
@@ -1304,26 +1392,462 @@
     update();
   }
 
+  // ================= pH Meter (deepened, Phase 4) =================
+  // Two-point calibration from real buffer measurements, then sample
+  // measurement from the electrode voltage. The electrode is a defined
+  // model (offset +8 mV, true slope 57.5 mV/pH at 25 °C); the ideal
+  // Nernst slope at the set temperature is shown for comparison, and
+  // the slope verdict tells the student whether the electrode is good,
+  // ageing, or needs replacing. Readings drift at first and settle —
+  // the student waits for a stable reading, as with a real meter.
+  function openPhmeter() {
+    var st = { tempC: 25, buffers: {}, sample: 'water', reading: null, drift: 0, fb: '' };
+    var sh = shell("📟 pH Meter",
+      "Electrode voltage V = V₀ − slope·(pH − 7). Ideal (Nernst) slope at 25 °C is 59.16 mV per pH unit and grows with temperature: slope(T) = 59.16 × (T + 273.15) ÷ 298.15. Two-point calibration measures two buffers and derives the real slope and offset from them. Temperature compensation: the meter corrects the slope for the temperature you set — it does not change the sample's true pH.",
+      "phmeter",
+      function () {
+        var lines = ["pH Meter — temperature " + st.tempC + " °C (ideal slope " + fmt(Models.idealSlopeAtTemp(st.tempC)) + " mV/pH)"];
+        var cal = calibration();
+        if (cal) lines.push("Calibration: slope " + fmt(cal.slope) + " mV/pH (" + fmt(cal.slopePct, 1) + "% of ideal — " + Models.phSlopeVerdict(cal.slopePct) + "), offset " + fmt(cal.offset, 1) + " mV at pH 7");
+        else lines.push("Calibration: not calibrated (measure two buffers first)");
+        if (st.reading) lines.push("Sample: " + Models.PH_SAMPLES[st.sample].name + " — measured pH " + fmt(st.reading.ph) + (st.reading.stable ? " (stable)" : " (still stabilising)") + " · defined true pH " + fmt(Models.PH_SAMPLES[st.sample].ph));
+        return lines.join("\n");
+      });
+    var body = sh.body;
+    function calibration() {
+      var measured = Object.keys(st.buffers).filter(function (p) { return st.buffers[p] != null; });
+      if (measured.length < 2) return null;
+      // Prefer the pair that includes pH 7 (the usual two-point pair).
+      var pair = measured.indexOf('7') !== -1
+        ? [{ ph: 7, mv: st.buffers['7'] }, { ph: parseFloat(measured.filter(function (p) { return p !== '7'; })[0]), mv: st.buffers[measured.filter(function (p) { return p !== '7'; })[0]] }]
+        : [{ ph: parseFloat(measured[0]), mv: st.buffers[measured[0]] }, { ph: parseFloat(measured[1]), mv: st.buffers[measured[1]] }];
+      return Models.phCalibrate(pair[0], pair[1], st.tempC);
+    }
+    body.innerHTML =
+      '<div style="margin:10px 0"><label>Temperature (for slope compensation): <strong class="v-temp">25 °C</strong></label><br>' +
+      '<input type="range" class="in-temp" min="15" max="35" step="1" value="25" style="width:280px;max-width:100%;"></div>' +
+      '<p class="muted">Ideal Nernst slope at this temperature: <strong class="ideal-slope"></strong> mV/pH. Real electrodes are a little below ideal — that is what calibration finds.</p>' +
+      '<h3>1. Calibrate — measure two buffers</h3>' +
+      '<p class="muted">Rinse the electrode between buffers. Each measurement records the electrode voltage for that buffer.</p>' +
+      '<div class="row cal-btns"></div>' +
+      '<div class="cal-out" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#1a2f3d;color:#F5F7FA;"></div>' +
+      '<h3>2. Measure a sample</h3>' +
+      '<p class="muted">Sample pH values are defined values for this model — the meter reads them through the electrode voltage, it does not look them up.</p>' +
+      '<div class="row sample-btns"></div>' +
+      '<div class="row" style="margin:10px 0"><button type="button" class="btn primary act-measure">Measure sample</button>' +
+      '<button type="button" class="btn act-wait">Wait for a stable reading</button></div>' +
+      '<div class="ins-out" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#1a2f3d;color:#F5F7FA;"></div>' +
+      '<p class="ph-fb" style="margin-top:10px"></p>';
+
+    var calWrap = $(".cal-btns", body);
+    [7, 4, 10].forEach(function (ph) {
+      var b = btn("Measure pH " + fmt(ph) + " buffer", function () {
+        st.buffers[String(ph)] = Models.electrodeVoltage(ph, st.tempC);
+        st.fb = "pH " + fmt(ph) + " buffer measured: electrode voltage " + fmt(st.buffers[String(ph)], 1) + " mV at " + st.tempC + " °C. Rinse the electrode before the next solution.";
+        update();
+      });
+      b.dataset.buffer = String(ph);
+      calWrap.appendChild(b);
+    });
+    var sampWrap = $(".sample-btns", body);
+    Object.keys(Models.PH_SAMPLES).forEach(function (id) {
+      var s = Models.PH_SAMPLES[id];
+      var b = btn(s.name, function () { st.sample = id; st.reading = null; st.fb = ""; update(); }, id === st.sample ? "primary" : "");
+      b.dataset.sample = id;
+      sampWrap.appendChild(b);
+    });
+    var tempIn = $(".in-temp", body);
+    tempIn.addEventListener("input", function () {
+      st.tempC = parseInt(tempIn.value, 10);
+      // A temperature change invalidates the calibration (the slope moved).
+      st.buffers = {}; st.reading = null;
+      st.fb = "Temperature changed to " + st.tempC + " °C — the slope moved, so the old calibration no longer applies. Calibrate again.";
+      update();
+    });
+    $(".act-measure", body).addEventListener("click", function () {
+      var cal = calibration();
+      var sample = Models.PH_SAMPLES[st.sample];
+      var vSample = Models.electrodeVoltage(sample.ph, st.tempC);
+      if (!cal) {
+        var one = Object.keys(st.buffers).filter(function (p) { return st.buffers[p] != null; });
+        if (one.length === 1) {
+          // Single-point calibration: offset known, slope assumed ideal.
+          var ph1 = parseFloat(one[0]);
+          var offset = st.buffers[one[0]] + Models.idealSlopeAtTemp(st.tempC) * (ph1 - 7);
+          var phRead = 7 - (vSample - offset) / Models.idealSlopeAtTemp(st.tempC);
+          st.reading = { ph: phRead, stable: false };
+          st.drift = 0.06;
+          st.fb = "⚠️ Only one buffer measured — the slope is assumed ideal (" + fmt(Models.idealSlopeAtTemp(st.tempC)) + " mV/pH). Measure a second buffer for a real two-point calibration.";
+        } else {
+          st.fb = "⚠️ Calibrate first — measure two buffers (pH 7.00 plus pH 4.00 or 10.00) before measuring a sample.";
+          st.reading = null;
+        }
+      } else {
+        st.reading = { ph: Models.phFromVoltage(vSample, cal), stable: false };
+        st.drift = 0.06;
+        st.fb = "Reading taken — the value is still settling. Press “Wait for a stable reading” until it stops moving.";
+      }
+      update();
+    });
+    $(".act-wait", body).addEventListener("click", function () {
+      if (!st.reading) { st.fb = "Measure a sample first."; update(); return; }
+      st.drift = st.drift / 2;
+      if (Math.abs(st.drift) < 0.01) { st.reading.stable = true; st.drift = 0; st.fb = "✓ Reading stable — record it."; }
+      else st.fb = "Still settling… drift is now ±" + fmt(st.drift, 2) + " pH. Wait again.";
+      update();
+    });
+
+    function update() {
+      $(".v-temp", body).textContent = st.tempC + " °C";
+      $(".ideal-slope", body).textContent = fmt(Models.idealSlopeAtTemp(st.tempC));
+      $all("[data-sample]", body).forEach(function (b) { b.classList.toggle("primary", b.dataset.sample === st.sample); });
+      $all("[data-buffer]", body).forEach(function (b) {
+        var ph = b.dataset.buffer;
+        b.textContent = "Measure pH " + fmt(parseFloat(ph)) + " buffer" + (st.buffers[ph] != null ? " ✓ (" + fmt(st.buffers[ph], 1) + " mV)" : "");
+      });
+      var cal = calibration();
+      var calBox = $(".cal-out", body);
+      var measured = Object.keys(st.buffers).filter(function (p) { return st.buffers[p] != null; });
+      if (cal) {
+        var verdict = Models.phSlopeVerdict(cal.slopePct);
+        calBox.innerHTML = "Calibration (two-point): slope = <strong>" + fmt(cal.slope) + " mV/pH</strong> (" + fmt(cal.slopePct, 1) + "% of the ideal " + fmt(Models.idealSlopeAtTemp(st.tempC)) + " mV/pH) · offset = <strong>" + fmt(cal.offset, 1) + " mV</strong> at pH 7<br>" +
+          "Electrode: <strong>" + (verdict === 'good' ? "good ✓ — slope within 95–105% of ideal." : verdict === 'ageing' ? "ageing — slope 90–95% of ideal; usable, but plan to replace the electrode." : "replace — slope outside 90–105% of ideal; readings will be unreliable.") + "</strong><br>" +
+          "<span class=\"muted\">Buffers measured: " + measured.map(function (p) { return "pH " + p + " → " + fmt(st.buffers[p], 1) + " mV"; }).join(" · ") + "</span>";
+      } else {
+        calBox.innerHTML = measured.length === 1
+          ? "One buffer measured (pH " + measured[0] + " → " + fmt(st.buffers[measured[0]], 1) + " mV). Measure a second buffer to complete the two-point calibration."
+          : "No buffers measured yet — measure pH 7.00 and one more buffer above.";
+      }
+      var out = $(".ins-out", body);
+      if (!st.reading) {
+        out.innerHTML = "Sample: <strong>" + esc(Models.PH_SAMPLES[st.sample].name) + "</strong>.<br>Press “Measure sample” to read it through the electrode — the true pH is only shown after you measure it, so you can check your reading against it.";
+      } else {
+        var shown = st.reading.ph + (st.reading.stable ? 0 : st.drift);
+        out.innerHTML = "Sample: <strong>" + esc(Models.PH_SAMPLES[st.sample].name) + "</strong><br>" +
+          "Measured pH: <strong>" + fmt(shown) + "</strong> " + (st.reading.stable ? "✓ stable" : "(still stabilising — drift ±" + fmt(st.drift, 2) + " pH)") + "<br>" +
+          "Defined true pH: " + fmt(Models.PH_SAMPLES[st.sample].ph) + " — error " + fmt(Math.abs(shown - Models.PH_SAMPLES[st.sample].ph), 2) + " pH units. " +
+          (st.reading.stable ? (Math.abs(shown - Models.PH_SAMPLES[st.sample].ph) < 0.05 ? "Within 0.05 of the true value — a good measurement." : "Off by more than 0.05 — check the calibration (single-point readings assume an ideal slope).") : "Wait for the reading to stabilise before recording it.") + "<br>" +
+          (shown < 7 ? "Acidic solution." : shown > 7 ? "Basic (alkaline) solution." : "Neutral.");
+      }
+      $(".ph-fb", body).innerHTML = st.fb;
+    }
+    update();
+  }
+
+  // ================= Analytical Balance (deepened, Phase 4) =================
+  // Tare, weigh to 0.1 mg, and weigh by difference, with two pieces of
+  // realism a slider panel cannot show: an open draft-shield door makes
+  // the reading unstable (no precise number is shown), and loading past
+  // the 220 g capacity shows an overload error. Item masses are defined
+  // values stated on the panel.
+  var BALANCE_CONTAINER_IDS = ['boat', 'paper', 'beaker'];
+  function openBalance() {
+    var st = { doorOpen: false, tare: 0, pan: [], log: [], fb: '' };
+    var sh = shell("⚖️ Analytical Balance",
+      "Capacity 220.0000 g, readability 0.0001 g (0.1 mg). Displayed mass = gross mass on the pan minus the tare. Weighing by difference: weigh container + sample, transfer the sample out, weigh the container alone — the difference is the sample mass, and any residue on the container cancels out.",
+      "balance",
+      function () {
+        var lines = ["Analytical Balance — capacity 220.0000 g, readability 0.0001 g",
+          "Pan: " + (st.pan.length ? st.pan.map(function (id) { return Models.BALANCE_ITEMS[id].name + " (" + fmt(Models.BALANCE_ITEMS[id].mass, 4) + " g)"; }).join(", ") : "empty"),
+          "Gross: " + fmt(gross(), 4) + " g · Tare: " + fmt(st.tare, 4) + " g · Displayed: " + displayText(),
+          "Door: " + (st.doorOpen ? "open (unstable)" : "closed")];
+        st.log.forEach(function (l) { lines.push("  " + l); });
+        return lines.join("\n");
+      });
+    var body = sh.body;
+    function gross() {
+      var g = 0;
+      st.pan.forEach(function (id) { g += Models.BALANCE_ITEMS[id].mass; });
+      return Math.round(g / Models.BALANCE_READABILITY_G) * Models.BALANCE_READABILITY_G;
+    }
+    function displayText() {
+      var state = Models.balanceState(gross(), st.doorOpen);
+      if (state === 'overload') return "OVERLOAD";
+      if (state === 'unstable') return "— unstable —";
+      return fmt(Models.balanceNet(gross(), st.tare), 4) + " g";
+    }
+    body.innerHTML =
+      '<div class="row" style="margin:10px 0"><button type="button" class="btn act-door">Open draft-shield door</button>' +
+      '<button type="button" class="btn primary act-tare">TARE</button>' +
+      '<button type="button" class="btn act-zero">Zero (clear tare)</button></div>' +
+      '<div class="ins-out" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#1a2f3d;color:#F5F7FA;"></div>' +
+      '<h3>Put something on the pan</h3><div class="row pan-btns"></div>' +
+      '<h3>Weigh by difference</h3>' +
+      '<p class="muted">1. Put a container and a sample on the pan and record the mass. 2. Transfer the sample out (the container stays) and record again. The difference is the sample mass.</p>' +
+      '<div class="row"><button type="button" class="btn act-diff-a">1. Record container + sample</button>' +
+      '<button type="button" class="btn act-diff-b">2. Transfer sample out &amp; record container</button></div>' +
+      '<div class="diff-out" style="margin-top:10px"></div>' +
+      '<p class="bal-fb" style="margin-top:10px"></p>';
+
+    var panWrap = $(".pan-btns", body);
+    Object.keys(Models.BALANCE_ITEMS).forEach(function (id) {
+      var item = Models.BALANCE_ITEMS[id];
+      var b = btn(item.name + " — " + fmt(item.mass, 4) + " g", function () {
+        var i = st.pan.indexOf(id);
+        if (i === -1) { st.pan.push(id); st.fb = item.name + " placed on the pan."; }
+        else { st.pan.splice(i, 1); st.fb = item.name + " removed from the pan."; }
+        update();
+      });
+      b.dataset.item = id;
+      panWrap.appendChild(b);
+    });
+    $(".act-door", body).addEventListener("click", function () {
+      st.doorOpen = !st.doorOpen;
+      st.fb = st.doorOpen
+        ? "⚠️ Door open — air currents make the reading unstable. No precise mass is shown until you close the door."
+        : "Door closed — the reading is stable.";
+      update();
+    });
+    $(".act-tare", body).addEventListener("click", function () {
+      if (Models.balanceState(gross(), st.doorOpen) !== 'stable') { st.fb = "⚠️ Cannot tare while the reading is unstable or overloaded — close the door and check the load first."; update(); return; }
+      st.tare = gross();
+      st.log.push("Tared at " + fmt(st.tare, 4) + " g");
+      st.fb = "✓ Tared — the display now reads 0.0000 g with the container on the pan. Add the sample next.";
+      update();
+    });
+    $(".act-zero", body).addEventListener("click", function () {
+      st.tare = 0; st.fb = "Tare cleared.";
+      update();
+    });
+    $(".act-diff-a", body).addEventListener("click", function () {
+      if (Models.balanceState(gross(), st.doorOpen) !== 'stable') { st.fb = "⚠️ Close the door and check the load first — the reading must be stable to record it."; update(); return; }
+      if (!st.pan.length) { st.fb = "⚠️ Nothing on the pan — put a container and a sample on it first."; update(); return; }
+      st.diffA = gross();
+      st.log.push("Weigh by difference — container + sample: " + fmt(st.diffA, 4) + " g");
+      st.fb = "Recorded container + sample: " + fmt(st.diffA, 4) + " g. Now transfer the sample out (leave the container on the pan) and record again.";
+      update();
+    });
+    $(".act-diff-b", body).addEventListener("click", function () {
+      if (st.diffA == null) { st.fb = "Record step 1 first (container + sample)."; update(); return; }
+      // Transfer the sample items out; containers stay on the pan.
+      st.pan = st.pan.filter(function (id) { return BALANCE_CONTAINER_IDS.indexOf(id) !== -1; });
+      if (Models.balanceState(gross(), st.doorOpen) !== 'stable') { st.fb = "⚠️ Close the door first — the reading must be stable to record it."; update(); return; }
+      st.diffB = gross();
+      var sample = Models.balanceByDifference(st.diffA, st.diffB);
+      st.log.push("Weigh by difference — container alone: " + fmt(st.diffB, 4) + " g → sample = " + fmt(sample, 4) + " g");
+      st.fb = "✓ Sample by difference: " + fmt(st.diffA, 4) + " − " + fmt(st.diffB, 4) + " = " + fmt(sample, 4) + " g.";
+      st.diffA = null; st.diffB = null;
+      update();
+    });
+
+    function update() {
+      $(".act-door", body).textContent = st.doorOpen ? "Close draft-shield door" : "Open draft-shield door";
+      $all("[data-item]", body).forEach(function (b) {
+        var on = st.pan.indexOf(b.dataset.item) !== -1;
+        b.classList.toggle("primary", on);
+        b.textContent = Models.BALANCE_ITEMS[b.dataset.item].name + " — " + fmt(Models.BALANCE_ITEMS[b.dataset.item].mass, 4) + " g" + (on ? " ✓ on pan" : "");
+      });
+      var state = Models.balanceState(gross(), st.doorOpen);
+      var out = $(".ins-out", body);
+      out.innerHTML = "Gross mass on pan: <strong>" + fmt(gross(), 4) + " g</strong> · Tare: <strong>" + fmt(st.tare, 4) + " g</strong><br>" +
+        "Displayed mass: <strong>" + displayText() + "</strong>" +
+        (state === 'stable' ? " (" + fmt(Models.balanceNet(gross(), st.tare) * 1000, 1) + " mg)" : "") + "<br>" +
+        (state === 'overload' ? "⚠️ <strong>OVERLOAD</strong> — the load exceeds the 220.0000 g capacity. Remove mass immediately; never force an overloaded balance." :
+          state === 'unstable' ? "⚠️ <strong>Unstable reading</strong> — the draft-shield door is open and air currents are moving the display. Close the door to weigh." :
+          "Stable ✓ — door closed, load within capacity.") + "<br>" +
+        "<span class=\"muted\">Pan: " + (st.pan.length ? st.pan.map(function (id) { return esc(Models.BALANCE_ITEMS[id].name); }).join(", ") : "empty") + "</span>";
+      var dOut = $(".diff-out", body);
+      dOut.innerHTML = st.log.length
+        ? "<p class=\"muted\">Recorded:<br>" + st.log.map(function (l) { return esc(l); }).join("<br>") + "</p>"
+        : "";
+      $(".bal-fb", body).innerHTML = st.fb;
+    }
+    update();
+  }
+
+  // ================= Chromatography (deepened, Phase 4) =================
+  // A defined TLC system (silica plate, ethyl acetate/hexane 1:1) with
+  // four compounds at defined Rf values. The plate is drawn, the spots
+  // sit where the model puts them, and clicking a spot measures its Rf
+  // from its distance and the solvent front — the same calculation the
+  // manual panel did, now on a visible plate.
+  function openChrom() {
+    var st = { front: 8.0, selected: { caffeine: true, acetaminophen: true, aspirin: true, ibuprofen: true }, spot: null, spotCm: 3.2, fb: '' };
+    var sh = shell("📏 Chromatography",
+      "Thin-layer chromatography on silica gel, solvent ethyl acetate/hexane 1:1. Retention factor Rf = distance moved by the compound ÷ distance moved by the solvent front, both measured from the origin line. Defined Rf values in this system: caffeine 0.25, acetaminophen 0.35, aspirin 0.55, ibuprofen 0.75. More polar compounds stick to the polar silica and travel less far.",
+      "chrom",
+      function () {
+        var lines = ["Chromatography — silica TLC, ethyl acetate/hexane 1:1, solvent front " + fmt(st.front, 1) + " cm"];
+        Models.CHROM_COMPOUNDS.forEach(function (c) {
+          if (st.selected[c.id]) lines.push(c.name + ": Rf " + fmt(c.rf) + " → spot at " + fmt(Models.chromSpotDistance(c.rf, st.front), 2) + " cm (" + c.polarity + ")");
+        });
+        if (st.spot) lines.push("Measured spot: " + fmt(st.spotCm, 1) + " cm ÷ " + fmt(st.front, 1) + " cm = Rf " + fmt(Models.chromRf(st.spotCm, st.front)));
+        return lines.join("\n");
+      }, "chromatography");
+    var body = sh.body;
+    body.innerHTML =
+      '<div style="margin:10px 0"><label>Solvent front distance from origin: <strong class="v-front">8.0 cm</strong></label><br>' +
+      '<input type="range" class="in-front" min="4" max="10" step="0.1" value="8" style="width:280px;max-width:100%;"></div>' +
+      '<p class="muted">Spot the compounds you want to separate:</p>' +
+      '<div class="row comp-btns"></div>' +
+      '<div class="chrom-plate" style="margin-top:12px"></div>' +
+      '<p class="muted">Click a spot on the plate to measure its Rf.</p>' +
+      '<div class="ins-out" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#1a2f3d;color:#F5F7FA;"></div>' +
+      '<h3>Measure your own spot</h3>' +
+      '<div style="margin:8px 0"><label>Spot distance from origin: <input type="number" class="in-spot" step="0.1" min="0" value="3.2" style="padding:6px;width:90px;"> cm</label> ' +
+      '<button type="button" class="btn act-rf">Calculate Rf</button></div>' +
+      '<p class="chrom-fb" style="margin-top:10px"></p>';
+
+    var compWrap = $(".comp-btns", body);
+    Models.CHROM_COMPOUNDS.forEach(function (c) {
+      var b = btn(c.name + " (Rf " + fmt(c.rf) + ")", function () {
+        st.selected[c.id] = !st.selected[c.id];
+        st.spot = null; st.fb = "";
+        update();
+      }, st.selected[c.id] ? "primary" : "");
+      b.dataset.comp = c.id;
+      compWrap.appendChild(b);
+    });
+    var frontIn = $(".in-front", body);
+    frontIn.addEventListener("input", function () { st.front = parseFloat(frontIn.value); st.spot = null; update(); });
+    var spotIn = $(".in-spot", body);
+    spotIn.addEventListener("input", function () { st.spotCm = parseFloat(spotIn.value); });
+    $(".act-rf", body).addEventListener("click", function () {
+      var rf = Models.chromRf(st.spotCm, st.front);
+      if (rf == null || !isFinite(rf)) { st.fb = "Enter a spot distance and a solvent front greater than 0."; }
+      else if (rf > 1) st.fb = "⚠️ Rf = " + fmt(rf) + " — impossible: the spot cannot pass the solvent front. Check your measurements.";
+      else {
+        st.spot = 'manual';
+        st.fb = "Rf = " + fmt(st.spotCm, 1) + " cm ÷ " + fmt(st.front, 1) + " cm = <strong>" + fmt(rf) + "</strong>. " +
+          (rf > 0.7 ? "High Rf — weakly retained, less polar in this system." : rf < 0.3 ? "Low Rf — strongly retained by the silica, more polar in this system." : "Mid-range Rf — moderate retention.");
+      }
+      update();
+    });
+
+    function plateSVG() {
+      var W = 320, H = 240, originY = 200, pxPerCm = 15;
+      var frontY = originY - st.front * pxPerCm;
+      var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="320" height="240" role="img" aria-label="TLC plate with spots">' +
+        '<rect x="20" y="10" width="280" height="220" fill="#f7f2df" stroke="#8a6d3b" stroke-width="2"/>' +
+        '<line x1="20" y1="' + frontY + '" x2="300" y2="' + frontY + '" stroke="#2a7fff" stroke-width="2" stroke-dasharray="6 4"/>' +
+        '<text x="26" y="' + (frontY - 6) + '" font-size="12" fill="#2a7fff">Solvent front (' + fmt(st.front, 1) + ' cm)</text>' +
+        '<line x1="20" y1="' + originY + '" x2="300" y2="' + originY + '" stroke="#8a6d3b" stroke-width="2"/>' +
+        '<text x="26" y="' + (originY + 16) + '" font-size="12" fill="#8a6d3b">Origin</text>';
+      var xs = { caffeine: 70, acetaminophen: 130, aspirin: 190, ibuprofen: 250 };
+      Models.CHROM_COMPOUNDS.forEach(function (c) {
+        if (!st.selected[c.id]) return;
+        var y = originY - c.rf * st.front * pxPerCm;
+        s += '<g data-spot="' + c.id + '" style="cursor:pointer"><circle cx="' + xs[c.id] + '" cy="' + y.toFixed(1) + '" r="11" fill="#6a3fb5" opacity="0.85"/>' +
+          '<text x="' + xs[c.id] + '" y="' + (y + 26).toFixed(1) + '" font-size="11" fill="#333" text-anchor="middle">' + esc(c.name) + '</text></g>';
+      });
+      return s + '</svg>';
+    }
+    function update() {
+      $(".v-front", body).textContent = fmt(st.front, 1) + " cm";
+      $all("[data-comp]", body).forEach(function (b) { b.classList.toggle("primary", !!st.selected[b.dataset.comp]); });
+      $(".chrom-plate", body).innerHTML = plateSVG();
+      $all("[data-spot]", body).forEach(function (g) {
+        g.addEventListener("click", function () {
+          var c = null;
+          Models.CHROM_COMPOUNDS.forEach(function (x) { if (x.id === g.getAttribute("data-spot")) c = x; });
+          if (!c) return;
+          st.spot = c.id;
+          st.spotCm = Models.chromSpotDistance(c.rf, st.front);
+          var rf = Models.chromRf(st.spotCm, st.front);
+          st.fb = "<strong>" + esc(c.name) + "</strong>: spot at " + fmt(st.spotCm, 2) + " cm, solvent front " + fmt(st.front, 1) + " cm → Rf = " + fmt(st.spotCm, 2) + " ÷ " + fmt(st.front, 1) + " = <strong>" + fmt(rf) + "</strong> (defined value " + fmt(c.rf) + "). " + c.name + " is " + c.polarity + ".";
+          update();
+        });
+      });
+      var rows = Models.CHROM_COMPOUNDS.filter(function (c) { return st.selected[c.id]; }).map(function (c) {
+        return c.name + ": Rf " + fmt(c.rf) + " → " + fmt(Models.chromSpotDistance(c.rf, st.front), 2) + " cm";
+      });
+      $(".ins-out", body).innerHTML = rows.length
+        ? "Solvent front: <strong>" + fmt(st.front, 1) + " cm</strong> from the origin.<br>" + rows.join("<br>") +
+          "<br><span class=\"muted\">Polarity order on silica (most retained → least): caffeine &lt; acetaminophen &lt; aspirin &lt; ibuprofen. A more polar compound sticks to the polar silica gel, so it travels less far and has a lower Rf.</span>"
+        : "No compounds spotted — pick at least one compound above.";
+      $(".chrom-fb", body).innerHTML = st.fb;
+    }
+    update();
+  }
+
+  // ================= Distillation (simplified, Phase 4) =================
+  // A defined 100 mL mixture (50 mL ethanol + 50 mL water). The heater
+  // power sets the still-head temperature; the temperature band sets
+  // which fraction comes over and its composition (defined model
+  // values). The azeotrope is explicitly NOT modelled — see the panel
+  // and the registry assumptions.
+  function openDistillation() {
+    var st = { power: 0, fractions: [], potMl: Models.DISTILL_MIXTURE_ML, ethanolLeft: Models.DISTILL_ETHANOL_ML, fb: '' };
+    var sh = shell("🌡️ Distillation Apparatus",
+      "Simplified model: 100 mL of a 50 mL ethanol + 50 mL water mixture. Ethanol boils at 78.4 °C, water at 100 °C. The still-head temperature decides the fraction: 78.4–85 °C is ethanol-rich (90% ethanol), 85–95 °C is mixed (50% ethanol), 95–100 °C is water-rich (5% ethanol). The ethanol/water azeotrope (95.6% ethanol at 78.2 °C) is NOT modelled — this apparatus never produces pure ethanol, and neither does real simple distillation.",
+      "distillation",
+      function () {
+        var lines = ["Distillation — 100 mL mixture (50 mL ethanol + 50 mL water), heater " + st.power + "%, still-head " + fmt(Models.distillHeadTemp(st.power), 1) + " °C",
+          "Pot remaining: " + fmt(st.potMl, 1) + " mL (" + fmt(st.ethanolLeft, 1) + " mL ethanol left in the pot)"];
+        st.fractions.forEach(function (f, i) {
+          lines.push("Fraction " + (i + 1) + " (" + f.band + "): " + fmt(f.volumeMl, 1) + " mL — " + fmt(f.ethanolMl, 2) + " mL ethanol, " + fmt(f.waterMl, 2) + " mL water");
+        });
+        var eth = 0, tot = 0;
+        st.fractions.forEach(function (f) { eth += f.ethanolMl; tot += f.volumeMl; });
+        lines.push("Collected: " + fmt(tot, 1) + " mL total, " + fmt(eth, 2) + " mL ethanol (" + fmt(eth / Models.DISTILL_ETHANOL_ML * 100, 1) + "% of the ethanol in the mixture)");
+        return lines.join("\n");
+      }, "distillation");
+    var body = sh.body;
+    body.innerHTML =
+      '<div style="margin:10px 0"><label>Heater power: <strong class="v-power">0%</strong></label><br>' +
+      '<input type="range" class="in-power" min="0" max="100" step="1" value="0" style="width:280px;max-width:100%;"></div>' +
+      '<div class="ins-out" style="border:2px solid #2a7fff;border-radius:10px;padding:14px;margin-top:12px;background:#1a2f3d;color:#F5F7FA;"></div>' +
+      '<div class="row" style="margin:10px 0"><button type="button" class="btn primary act-collect">Collect 5 mL fraction</button>' +
+      '<button type="button" class="btn act-reset">Empty receiver &amp; refill pot</button></div>' +
+      '<div class="dist-fracs"></div>' +
+      '<p class="dist-fb" style="margin-top:10px"></p>';
+
+    var powerIn = $(".in-power", body);
+    powerIn.addEventListener("input", function () { st.power = parseInt(powerIn.value, 10); update(); });
+    $(".act-collect", body).addEventListener("click", function () {
+      var head = Models.distillHeadTemp(st.power);
+      var frac = Models.distillFraction(head);
+      if (!frac) { st.fb = "Nothing distils yet — the still head is at " + fmt(head, 1) + " °C, below ethanol's boiling point (78.4 °C). Turn the heater up."; update(); return; }
+      if (st.potMl <= 0) { st.fb = "The pot is empty — nothing left to distil. Refill to run again."; update(); return; }
+      var vol = Math.min(5, st.potMl);
+      var ethMl = vol * frac.ethanolPct / 100;
+      var watMl = vol - ethMl;
+      // The pot cannot give up more ethanol than it holds: the last
+      // fractions are capped by what is left (the model tracks the pot).
+      if (ethMl > st.ethanolLeft) { ethMl = st.ethanolLeft; watMl = vol - ethMl; }
+      st.fractions.push({ band: frac.band, name: frac.name, volumeMl: vol, ethanolMl: ethMl, waterMl: watMl });
+      st.potMl = Math.round((st.potMl - vol) * 10) / 10;
+      st.ethanolLeft = Math.round((st.ethanolLeft - ethMl) * 100) / 100;
+      st.fb = "✓ Collected " + fmt(vol, 1) + " mL of " + frac.name + " (" + frac.band + "): " + fmt(ethMl, 2) + " mL ethanol + " + fmt(watMl, 2) + " mL water.";
+      update();
+    });
+    $(".act-reset", body).addEventListener("click", function () {
+      st.fractions = []; st.potMl = Models.DISTILL_MIXTURE_ML; st.ethanolLeft = Models.DISTILL_ETHANOL_ML; st.fb = "Receiver emptied, pot refilled with 100 mL of the 50/50 mixture.";
+      update();
+    });
+
+    function update() {
+      $(".v-power", body).textContent = st.power + "%";
+      var head = Models.distillHeadTemp(st.power);
+      var frac = Models.distillFraction(head);
+      var eth = 0, tot = 0;
+      st.fractions.forEach(function (f) { eth += f.ethanolMl; tot += f.volumeMl; });
+      $(".ins-out", body).innerHTML =
+        "Heater: <strong>" + st.power + "%</strong> · Still-head temperature: <strong>" + fmt(head, 1) + " °C</strong><br>" +
+        (frac
+          ? "At this temperature the vapour is <strong>" + esc(frac.name) + "</strong> (" + frac.band + ") — " + frac.ethanolPct + "% ethanol / " + frac.waterPct + "% water in this model."
+          : head < Models.DISTILL_BP_ETHANOL
+            ? "Below 78.4 °C — nothing boils yet. Ethanol boils first at 78.4 °C; water follows at 100 °C."
+            : "At 100 °C — only water is left to boil.") + "<br>" +
+        "Pot remaining: <strong>" + fmt(st.potMl, 1) + " mL</strong> (" + fmt(st.ethanolLeft, 1) + " mL ethanol left) · Collected so far: <strong>" + fmt(tot, 1) + " mL</strong>, of which <strong>" + fmt(eth, 2) + " mL ethanol</strong> (" + fmt(eth / Models.DISTILL_ETHANOL_ML * 100, 1) + "% of the 50 mL in the mixture)";
+      var fr = $(".dist-fracs", body);
+      fr.innerHTML = st.fractions.length
+        ? "<h3>Fractions collected</h3><ul>" + st.fractions.map(function (f, i) {
+          return "<li><strong>Fraction " + (i + 1) + "</strong> (" + esc(f.band) + "): " + fmt(f.volumeMl, 1) + " mL — " + fmt(f.ethanolMl, 2) + " mL ethanol, " + fmt(f.waterMl, 2) + " mL water</li>";
+        }).join("") + "</ul>"
+        : '<p class="muted">No fractions collected yet.</p>';
+      $(".dist-fb", body).innerHTML = st.fb;
+    }
+    update();
+  }
+
   var OPEN = {
     microscope: openMicroscope,
     pipette: openPipette,
     spectro: openSpectro,
     titration: openTitration,
     gel: openGel,
-    chrom: function () {
-      panel("📏 Chromatography", "Retention factor Rf = distance moved by the compound ÷ distance moved by the solvent front. Rf is always between 0 and 1. Assumes the solvent front and spots are measured from the same origin line.",
-        [{ key: "spot", label: "Spot distance from origin", min: 0, max: 10, step: 0.1, value: 4.2, unit: "cm" },
-         { key: "front", label: "Solvent front distance", min: 1, max: 10, step: 0.1, value: 8.0, unit: "cm" }],
-        [], function (v) {
-          var rf = v.spot / v.front;
-          molSync('chrom', { spot: v.spot, front: v.front, rf: rf });
-          return "Rf = " + fmt(v.spot, 1) + " cm ÷ " + fmt(v.front, 1) + " cm = <strong>" + fmt(rf, 2) + "</strong><br>" +
-            (rf > 1 ? "⚠️ Rf cannot exceed 1 — the spot cannot pass the solvent front. Check your measurements." :
-              rf > 0.7 ? "High Rf — the compound travels with the solvent (weakly retained, more non-polar in this system)." :
-              rf < 0.3 ? "Low Rf — the compound is strongly retained by the stationary phase (more polar in this system)." :
-              "Mid-range Rf — moderate retention.") + "<br>Compare Rf values only between runs on the same system (same solvent, same plate).";
-        }, "chrom", "chromatography");
-    },
+    chrom: openChrom,
     enzyme: function () {
       panel("⚗️ Enzyme Kinetics", "Michaelis–Menten: v = Vmax·[S] ÷ (Km + [S]). Assumes steady state, single substrate, no inhibition, and [S] ≫ [E]. At [S] = Km, v = Vmax/2.",
         [{ key: "vmax", label: "Vmax", min: 1, max: 100, step: 1, value: 50, unit: "µM/min" },
@@ -1363,35 +1887,9 @@
             "Cycle profile (model): 95 °C denature 30 s → 58 °C anneal 30 s → 72 °C extend 30 s per cycle.";
         }, "pcr", "pcr");
     },
-    phmeter: function () {
-      panel("📟 pH Meter", "Two-point calibration with pH 4.00 and 7.00 buffers, then a reading from the electrode voltage. Model: pH = 7.00 − (V − V₇) / slope, slope ≈ 59.16 mV per pH unit at 25 °C (Nernst). Assumes the electrode is calibrated and temperature is 25 °C.",
-        [{ key: "mv", label: "Electrode reading", min: -200, max: 200, step: 1, value: 0, unit: "mV" }],
-        [{ key: "v7", label: "mV at pH 7.00 buffer", type: "number", value: "0", placeholder: "0" },
-         { key: "slope", label: "Slope (mV per pH unit)", type: "number", value: "59.16", placeholder: "59.16" }],
-        function (v) {
-          var v7 = parseFloat(v.v7); if (isNaN(v7)) v7 = 0;
-          var slope = parseFloat(v.slope); if (isNaN(slope) || slope === 0) slope = 59.16;
-          var ph = 7 - (v.mv - v7) / slope;
-          return "pH = 7.00 − (" + v.mv + " − " + v7 + ") ÷ " + slope + " = <strong>" + fmt(ph) + "</strong><br>" +
-            (ph < 0 || ph > 14 ? "⚠️ Outside the 0–14 range — recalibrate; the electrode or buffers may be faulty." :
-              ph < 7 ? "Acidic solution." : ph > 7 ? "Basic (alkaline) solution." : "Neutral.") +
-            "<br>Calibrate with pH 7.00 then pH 4.00 buffers before measuring, and rinse the electrode between solutions.";
-        }, "phmeter");
-    },
-    balance: function () {
-      panel("⚖️ Analytical Balance", "Reads to 0.1 mg (0.0001 g). Tare subtracts the container mass; the displayed mass is sample only. Model assumes the balance is level, calibrated and draft-free — real readings drift with air currents and vibration.",
-        [{ key: "sample", label: "Sample mass on pan", min: 0, max: 50, step: 0.01, value: 2.5, unit: "g" },
-         { key: "container", label: "Container mass", min: 0, max: 50, step: 0.01, value: 12.0, unit: "g" }],
-        [{ key: "tared", label: "Tare applied? (yes/no)", type: "text", value: "yes", placeholder: "yes" }],
-        function (v) {
-          var tared = String(v.tared || "").trim().toLowerCase() === "yes";
-          var shown = tared ? v.sample : v.sample + v.container;
-          return "Gross mass on pan: " + fmt(v.sample + v.container, 4) + " g (sample " + fmt(v.sample, 4) + " g + container " + fmt(v.container, 4) + " g)<br>" +
-            "Tare: " + (tared ? "applied ✓" : "NOT applied — the reading includes the container!") + "<br>" +
-            "Displayed mass: <strong>" + fmt(shown, 4) + " g</strong> (" + fmt(shown * 1000, 1) + " mg)" +
-            (tared ? "" : "<br>⚠️ Press TARE with the empty container on the pan first, then add the sample.");
-        }, "balance");
-    },
+    phmeter: openPhmeter,
+    balance: openBalance,
+    distillation: openDistillation,
     dnaviewer: function () {
       panel("🧬 DNA Viewer", "Complement: A↔T, G↔C. Reverse complement = complement read 3′→5′. GC% = (G+C) ÷ length × 100. Only A, T, G, C are accepted; other characters are ignored and flagged.",
         [], [{ key: "seq", label: "DNA sequence (5′→3′)", type: "text", value: "ATGCGTACGTTAGC", placeholder: "e.g. ATGCGTACGTTAGC" }],

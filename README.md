@@ -217,7 +217,8 @@ git push -u origin main
 | `server.js` | Node/Express backend: static frontend + `/api/auth`, `/api/data`, `/api/health` |
 | `db.js` | Data layer: Postgres when `DATABASE_URL` is set, local SQLite otherwise |
 | `playlab.js` | Play Lab: 10 drag-and-drop games |
-| `instruments.js` | Virtual Lab: 12 simulated instruments |
+| `instruments.js` | Virtual Lab: 13 simulated instruments |
+| `builder.js` | Lab Builder: build your own virtual lab from the registry (per-account sync via `/api/custom-labs`) |
 | `experiments.js` | Guided experiments: 10 experiments |
 | `analyze.js` | Gel Scan, R Code Lab, Toolkit, Molecular View, quiz |
 | `manuals.js` | Manual-to-Lab: uploads, rule-based extraction, validated spec, guided session |

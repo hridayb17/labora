@@ -147,10 +147,14 @@ test('organic chemistry has the same depth as the bio entries', () => {
     assert.ok(card.querySelector('.concept-formula'), id + ' must show a formula with a worked example');
   }
   // Explanation-only ochem, labelled as such.
-  for (const id of ['distillation', 'recrystallization', 'ir', 'nmr', 'mechanisms']) {
+  for (const id of ['recrystallization', 'ir', 'nmr', 'mechanisms']) {
     const card = q(window, '#concept-' + id);
     assert.match(card.textContent, /No interactive simulation yet/, id + ' must be labelled explanation-only');
   }
+  // Distillation is simulated since Phase 4 (simplified model).
+  const distCard = q(window, '#concept-distillation');
+  assert.match(distCard.textContent, /Interactive in Labora/, 'distillation must now be interactive');
+  assert.ok(distCard.textContent.includes('Distillation Apparatus instrument'), 'distillation must link to its instrument');
   // The worked examples check out: stoichiometry 5.00 g NaCl -> 0.0856 mol.
   assert.match(q(window, '#concept-stoichiometry').textContent, /0\.0856 mol/);
   assert.match(q(window, '#concept-limiting').textContent, /35\.7 g/);

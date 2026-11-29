@@ -379,6 +379,99 @@ app.put('/api/workflow', auth, async (req, res) => {
   }
 });
 
+// ---- custom labs API (Lab Builder) ---------------------------------------
+// GET  /api/custom-labs -> 200 { labs, updatedAt } or { labs: [], updatedAt: null }
+// PUT  /api/custom-labs { labs } -> 200 { updatedAt }
+// Auth required. One JSON document per account (same one-row-per-user
+// pattern as courses). Labs are the student's own content: equipment
+// must be a simulated instrument from the registry (conceptual-only
+// instruments are dropped, never stored as simulated equipment), steps
+// must name equipment on the bench, and samples must be one of the
+// defined samples for that instrument (see builder.js).
+const CUSTOM_LABS_MAX = 50;
+const CUSTOM_LAB_DEPARTMENTS = ['Molecular Biology', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Biotechnology', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics', 'Environmental Science', 'Food Science'];
+const CUSTOM_LAB_SIMULATED = ['microscope', 'pipette', 'spectro', 'titration', 'gel', 'chrom', 'enzyme', 'centrifuge', 'pcr', 'phmeter', 'balance', 'distillation', 'dnaviewer', 'gram-stain', 'vortex', 'water-bath'];
+const CUSTOM_LAB_SAMPLES = {
+  microscope: ['cheek', 'onion', 'elodea', 'gram'],
+  pipette: ['water', 'dna', 'buffer'],
+  spectro: ['blank', 'dna-unknown', 'bsa'],
+  titration: ['hcl-naoh'],
+  gel: ['ladder', 'digest', 'pcr-product'],
+  chrom: ['caffeine', 'acetaminophen', 'aspirin', 'ibuprofen'],
+  enzyme: ['substrate'],
+  centrifuge: ['cells', 'dna-pellet'],
+  pcr: ['template', 'notemplate'],
+  phmeter: ['vinegar', 'lemon', 'orange', 'milk', 'water', 'bakingSoda', 'soap'],
+  balance: ['boat', 'nacl', 'paper', 'beaker', 'glucose'],
+  distillation: ['ethanol-water'],
+  dnaviewer: ['example'],
+  'gram-stain': ['unknown'],
+  vortex: ['tube'],
+  'water-bath': ['tubes'],
+};
+function cleanCustomLabs(input) {
+  if (!Array.isArray(input) || input.length > CUSTOM_LABS_MAX) return null;
+  const cleanStr = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const cleanArr = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+  const out = [];
+  for (const l of input) {
+    if (!l || typeof l !== 'object' || Array.isArray(l)) return null;
+    const name = cleanStr(l.name, 120);
+    const id = cleanStr(l.id, 100);
+    if (!name || !id) return null;
+    const equipment = cleanArr(l.equipment, 16)
+      .filter((x) => typeof x === 'string' && CUSTOM_LAB_SIMULATED.indexOf(x) !== -1)
+      .filter((x, i, a) => a.indexOf(x) === i);
+    const samples = {};
+    if (l.samples && typeof l.samples === 'object' && !Array.isArray(l.samples)) {
+      for (const k of Object.keys(l.samples)) {
+        if (equipment.indexOf(k) === -1) continue;
+        const want = cleanStr(l.samples[k], 100);
+        if ((CUSTOM_LAB_SAMPLES[k] || []).indexOf(want) !== -1) samples[k] = want;
+      }
+    }
+    out.push({
+      id,
+      name,
+      description: cleanStr(l.description, 2000),
+      department: CUSTOM_LAB_DEPARTMENTS.indexOf(l.department) !== -1 ? l.department : 'Molecular Biology',
+      equipment,
+      samples,
+      objectives: cleanArr(l.objectives, 20).filter((x) => typeof x === 'string').map((x) => x.trim().slice(0, 300)).filter(Boolean),
+      checkpoints: cleanArr(l.checkpoints, 20).filter((c) => c && typeof c === 'object').map((c) => ({
+        q: cleanStr(c.q, 500), a: cleanStr(c.a, 500),
+      })).filter((c) => c.q && c.a),
+      steps: cleanArr(l.steps, 50).filter((s) => s && typeof s === 'object').map((s) => ({
+        instrumentId: cleanStr(s.instrumentId, 100), action: cleanStr(s.action, 500), expected: cleanStr(s.expected, 500),
+      })).filter((s) => equipment.indexOf(s.instrumentId) !== -1 && s.action && s.expected),
+      createdAt: cleanStr(l.createdAt, 40),
+      updatedAt: cleanStr(l.updatedAt, 40),
+    });
+  }
+  if (JSON.stringify(out).length > 200 * 1024) return null; // >200 KB: refuse
+  return out;
+}
+app.get('/api/custom-labs', auth, async (req, res) => {
+  try {
+    const stored = await db.getCustomLabs(req.user.id);
+    res.json(stored ? { labs: stored.labs, updatedAt: stored.updatedAt } : { labs: [], updatedAt: null });
+  } catch (e) {
+    console.error('custom labs load error:', e);
+    res.status(500).json({ error: 'Could not load your custom labs.' });
+  }
+});
+app.put('/api/custom-labs', auth, async (req, res) => {
+  try {
+    const clean = cleanCustomLabs(req.body && req.body.labs);
+    if (!clean) return res.status(400).json({ error: 'Invalid custom labs — nothing was saved.' });
+    const updatedAt = await db.saveCustomLabs(req.user.id, clean);
+    res.json({ updatedAt });
+  } catch (e) {
+    console.error('custom labs save error:', e);
+    res.status(500).json({ error: 'Could not save your custom labs.' });
+  }
+});
+
 // ---- documents API (Manual-to-Lab) --------------------------------------
 // GET    /api/documents       -> { documents: [...] } (metadata + text)
 // POST   /api/documents       { document: { id?, name, size, type, pages, text } }
@@ -444,7 +537,7 @@ const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
   'instruments.js', 'experiments.js', 'analyze.js', 'results.js', 'daily.js', 'work.js',
   'registry.js', 'manuals.js', 'exams.js', 'courses.js', 'workflow.js',
-  'concepts.js',
+  'concepts.js', 'builder.js',
   'sitemap.xml', 'robots.txt',
 ]);
 // Vendored browser builds (copied from the npm packages listed in

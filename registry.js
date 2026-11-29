@@ -64,9 +64,9 @@
     {
       id: 'chrom', name: 'Chromatography', discipline: 'analytical chemistry',
       modelType: 'fully-interactive', section: 'lab',
-      supportedOperations: ['measure spot and solvent-front distances', 'calculate retention factor Rf'],
-      description: 'Retention factor Rf from paper/thin-layer chromatography.',
-      assumptions: 'Spot and solvent front measured from the same origin line; Rf is only comparable within the same system.'
+      supportedOperations: ['spot defined compounds on a silica TLC plate', 'set the solvent-front distance', 'read each spot position and calculate Rf', 'compare Rf values to rank compounds by polarity'],
+      description: 'Thin-layer chromatography on silica: defined compounds with defined Rf values, solvent front and spot visualisation.',
+      assumptions: 'Defined model values on one stated system (silica gel plate, ethyl acetate/hexane 1:1): caffeine Rf 0.25, acetaminophen 0.35, aspirin 0.55, ibuprofen 0.75. Rf is only comparable within the same system; more polar compounds are retained more strongly by silica and travel less far.'
     },
     {
       id: 'enzyme', name: 'Enzyme Kinetics', discipline: 'biochemistry',
@@ -92,16 +92,23 @@
     {
       id: 'phmeter', name: 'pH Meter', discipline: 'chemistry',
       modelType: 'fully-interactive', section: 'lab',
-      supportedOperations: ['two-point calibration (pH 4.00 and 7.00 buffers)', 'read pH from electrode voltage'],
-      description: 'Two-point calibration and pH reading.',
-      assumptions: 'Electrode calibrated, temperature 25 °C, slope ≈ 59.16 mV per pH unit (Nernst).'
+      supportedOperations: ['calibrate with pH 4.00, 7.00 and 10.00 buffers (two-point calibration)', 'read the calibration slope and offset against the ideal Nernst slope', 'measure defined samples', 'apply temperature compensation to the slope', 'wait for a stable reading'],
+      description: 'Two-point buffer calibration (slope and offset shown) and pH measurement of defined samples, with temperature compensation.',
+      assumptions: 'Electrode model: voltage V = V₀ − slope·(pH − 7), ideal slope 59.16 mV per pH unit at 25 °C (Nernst), slope scaled by (T + 273.15) / 298.15 with temperature. Defined electrode in this model: offset V₀ = +8 mV, true slope 57.5 mV/pH at 25 °C. Sample pH values are defined model values, not measurements of real samples.'
     },
     {
       id: 'balance', name: 'Analytical Balance', discipline: 'chemistry',
       modelType: 'fully-interactive', section: 'lab',
-      supportedOperations: ['tare a container', 'weigh a sample to 0.1 mg'],
-      description: 'Tare and weigh to 0.1 mg.',
-      assumptions: 'Balance level, calibrated and draft-free; real readings drift with air currents and vibration.'
+      supportedOperations: ['tare a container', 'weigh a sample to 0.1 mg', 'weigh by difference (container + sample, then container alone)', 'detect overload above the 220 g capacity', 'warn when the draft-shield door is open and the reading is unstable'],
+      description: 'Tare, weigh to 0.1 mg, weigh by difference, with overload and open-door realism.',
+      assumptions: 'Capacity 220.0000 g, readability 0.0001 g. Masses of the defined items are stated values, not measurements. With the draft-shield door open the reading is unstable and no precise mass is shown; above capacity the balance shows an overload error.'
+    },
+    {
+      id: 'distillation', name: 'Distillation Apparatus', discipline: 'organic chemistry',
+      modelType: 'simplified', section: 'lab',
+      supportedOperations: ['heat a defined ethanol/water mixture', 'read the still-head temperature', 'collect fractions by temperature band', 'read each fraction\u2019s ethanol/water composition from the defined model'],
+      description: 'Simplified educational distillation of a defined 50/50 ethanol/water mixture, by temperature band.',
+      assumptions: 'Simplified model, not a real still: 100 mL of a 50 mL ethanol + 50 mL water mixture; ethanol boils at 78.4 °C, water at 100 °C. Fraction compositions are defined model values (78.4–85 °C: 90% ethanol; 85–95 °C: 50% ethanol; 95–100 °C: 5% ethanol). The ethanol/water azeotrope (95.6% ethanol at 78.2 °C) is NOT modelled — this model never produces pure ethanol, and real simple distillation cannot exceed the azeotrope either.'
     },
     {
       id: 'dnaviewer', name: 'DNA Viewer', discipline: 'genetics',
@@ -188,6 +195,38 @@
       supportedOperations: [],
       description: 'Infrared spectroscopy — identifies functional groups from how a sample absorbs infrared light.',
       assumptions: 'Not simulated in Labora. No IR spectra or peak assignments are modelled.'
+    },
+    // ---- Environmental Science & Food Science (conceptual only) ----
+    // Labora has no simulation for these yet: they are listed so the
+    // departments are honestly represented, and each card links to the
+    // closest real tool. No capability is invented.
+    {
+      id: 'do-meter', name: 'Dissolved Oxygen Meter', discipline: 'environmental science',
+      modelType: 'conceptual', section: '',
+      supportedOperations: [],
+      description: 'Dissolved oxygen meter — measures the oxygen dissolved in water, a key indicator of water quality and aquatic health.',
+      assumptions: 'Not simulated in Labora. No dissolved-oxygen readings, calibration or temperature/salinity correction are modelled. Closest in Labora: the pH Meter (water chemistry measurement) and the Spectrophotometer (water-quality assays).'
+    },
+    {
+      id: 'turbidity-meter', name: 'Turbidity Meter', discipline: 'environmental science',
+      modelType: 'conceptual', section: '',
+      supportedOperations: [],
+      description: 'Turbidity meter — measures how cloudy water is by how much light suspended particles scatter, reported in NTU.',
+      assumptions: 'Not simulated in Labora. No turbidity readings or NTU values are modelled. Closest in Labora: the Spectrophotometer (light scattering/absorbance measurement).'
+    },
+    {
+      id: 'refractometer', name: 'Refractometer', discipline: 'food science',
+      modelType: 'conceptual', section: '',
+      supportedOperations: [],
+      description: 'Refractometer — measures how much light bends through a liquid, used in food science to read sugar content (°Brix) in juices, jams and syrups.',
+      assumptions: 'Not simulated in Labora. No refractive-index or °Brix readings are modelled. Closest in Labora: the Analytical Balance (weighing ingredients) and the Scientific Toolkit (molarity/dilution calculators).'
+    },
+    {
+      id: 'moisture-analyser', name: 'Moisture Analyser', discipline: 'food science',
+      modelType: 'conceptual', section: '',
+      supportedOperations: [],
+      description: 'Moisture analyser — dries a food sample and weighs the loss to report its moisture content as a percentage.',
+      assumptions: 'Not simulated in Labora. No drying curves or moisture percentages are modelled. Closest in Labora: the Analytical Balance (weighing by difference) and the Percent Yield calculator.'
     }
   ];
 
@@ -205,6 +244,11 @@
     'centrifuge': 'centrifuge', 'microcentrifuge': 'centrifuge', 'micro-centrifuge': 'centrifuge',
     'pcr': 'pcr', 'thermal cycler': 'pcr', 'thermocycler': 'pcr', 'qpcr': 'pcr', 'quantitative pcr': 'pcr',
     'ph meter': 'phmeter', 'ph metre': 'phmeter',
+    'distillation': 'distillation', 'distillation apparatus': 'distillation', 'still': 'distillation',
+    'dissolved oxygen meter': 'do-meter', 'dissolved oxygen': 'do-meter',
+    'turbidity meter': 'turbidity-meter', 'turbidity': 'turbidity-meter',
+    'refractometer': 'refractometer', 'brix meter': 'refractometer',
+    'moisture analyser': 'moisture-analyser', 'moisture analyzer': 'moisture-analyser',
     'analytical balance': 'balance', 'balance': 'balance',
     'dna viewer': 'dnaviewer', 'dna sequence': 'dnaviewer',
     'gram staining': 'gram-stain', 'gram stain': 'gram-stain',

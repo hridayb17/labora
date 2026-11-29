@@ -98,9 +98,10 @@ window.addEventListener('unhandledrejection', function (ev) {
   <details class="nav-group" open>
     <summary><span class="nav-group-label">Do a lab</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
     <div class="nav-items">
-      <button data-nav="lab" title="Virtual Lab — 12 simulated instruments"><span class="nav-ico" aria-hidden="true">🔬</span> Virtual Lab</button>
+      <button data-nav="lab" title="Virtual Lab — 13 simulated instruments"><span class="nav-ico" aria-hidden="true">🔬</span> Virtual Lab</button>
       <button data-nav="play" title="Play Lab — drag-and-drop bench games"><span class="nav-ico" aria-hidden="true">🎮</span> Play Lab</button>
       <button data-nav="experiments" title="Guided Experiments — step-by-step with calculations"><span class="nav-ico" aria-hidden="true">🧪</span> Guided Experiments</button>
+      <button data-nav="builder" title="Lab Builder — build your own virtual lab from real instruments"><span class="nav-ico" aria-hidden="true">🛠️</span> Lab Builder</button>
       <button data-nav="manuals" title="Manual-to-Lab — turn your lab manual into a virtual lab"><span class="nav-ico" aria-hidden="true">📄</span> Manual-to-Lab</button>
       <button data-nav="workflow" title="Pre/Post-lab — prepare before, record after"><span class="nav-ico" aria-hidden="true">✅</span> Pre/Post-lab</button>
     </div>
@@ -198,6 +199,8 @@ window.addEventListener('unhandledrejection', function (ev) {
 
 <section id="sec-experiments" class="page"><h1>Guided Experiments</h1><p class="muted">Step-by-step experiments with checkpoints. Save each result to your Notebook.</p><div class="cards" id="exp-list"></div><div id="exp-stage" class="stage"></div></section>
 
+<section id="sec-builder" class="page"><h1>Lab Builder</h1><p class="muted">Build your own virtual lab from Labora's real instruments — pick the equipment, arrange your bench, choose the samples, write the steps and checkpoints, then play it as a guided session. Only the listed instruments and samples are simulated; anything else is a written step, not a simulation.</p><div id="builder" class="stage"></div></section>
+
 <section id="sec-manuals" class="page"><h1>Manual-to-Lab</h1><p class="muted">Upload your lab manual and Labora turns it into a virtual lab — objectives, equipment, steps and quizzes, all traced back to lines in your manual. Rule-based extraction, no AI, nothing invented.</p>
   <div class="card manual-flow">
     <h2>How it works — live now, rule-based</h2>
@@ -225,7 +228,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   <h2>Practical Exams &amp; Practice Assessments</h2><div id="exams" class="stage"></div>
 </section>
 
-<section id="sec-concepts" class="page"><h1>Lab Concepts</h1><p class="muted">A searchable library of the concepts and techniques behind your labs — for molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology, organic and analytical chemistry, and bioinformatics. Concepts with no simulation yet are labelled honestly, with a link to the closest available tool.</p><div id="concepts" class="stage"></div></section>
+<section id="sec-concepts" class="page"><h1>Lab Concepts</h1><p class="muted">A searchable library of the concepts and techniques behind your labs — for molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology, organic and analytical chemistry, bioinformatics, environmental science and food science. Concepts with no simulation yet are labelled honestly, with a link to the closest available tool.</p><div id="concepts" class="stage"></div></section>
 
 <section id="sec-analyse" class="page"><h1>Analyze your results</h1>
   <h2>Gel Scan Analysis</h2><div id="gel-scan" class="stage"></div>
@@ -328,6 +331,7 @@ window.addEventListener('unhandledrejection', function (ev) {
 <script src="courses.js?v=2.1.2" onerror="window.__laboraScriptError('courses.js')"></script>
 <script src="workflow.js?v=2.1.2" onerror="window.__laboraScriptError('workflow.js')"></script>
 <script src="concepts.js?v=2.1.2" onerror="window.__laboraScriptError('concepts.js')"></script>
+<script src="builder.js?v=2.1.2" onerror="window.__laboraScriptError('builder.js')"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });
