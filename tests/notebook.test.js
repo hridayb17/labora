@@ -238,3 +238,144 @@ test('UI: template button prefills the editor and kind select labels real vs sim
   assert.ok(kindSel, 'kind select renders');
   assert.ok(kindSel.textContent.includes('Simulated') && kindSel.textContent.includes('Real measurement'));
 });
+
+test('folders: create / rename / delete move notes to No folder, never delete them', function () {
+  const window = makeWindow();
+  const W = window.LaboraWork;
+  assert.ok(W.createFolder && W.renameFolder && W.deleteFolder && W.folderCounts, 'folder model exported');
+
+  // Create.
+  let res = W.createFolder([], 'MBG*3350', 'c-mbg');
+  assert.equal(res.ok, true);
+  assert.equal(res.folder.name, 'MBG*3350');
+  assert.equal(res.folder.courseId, 'c-mbg');
+  assert.equal(res.folders.length, 1);
+  const folders = res.folders;
+  const fid = res.folder.id;
+
+  // Duplicate name (case-insensitive) and empty name are refused.
+  assert.equal(W.createFolder(folders, 'mbg*3350').ok, false, 'duplicate folder name refused');
+  assert.equal(W.createFolder(folders, '   ').ok, false, 'empty folder name refused');
+  const folders2 = W.createFolder(folders, 'Other').folders;
+  assert.equal(folders2.length, 2);
+
+  // Rename.
+  const renamed = W.renameFolder(folders2, fid, 'MBG*3350 — qPCR');
+  assert.equal(renamed.ok, true);
+  assert.equal(renamed.folder.name, 'MBG*3350 — qPCR');
+  assert.equal(W.renameFolder(folders2, fid, 'Other').ok, false, 'rename onto an existing name refused');
+  assert.equal(W.renameFolder(folders2, 'no-such-folder', 'X').ok, false, 'rename of a missing folder refused');
+  assert.equal(W.renameFolder(folders2, fid, '').ok, false, 'rename to empty refused');
+
+  // Notes assigned to the folder move to No folder on delete.
+  const notes = [
+    W.buildNote({ title: 'In folder', bodyText: 'x', folderId: fid }),
+    W.buildNote({ title: 'Unfiled', bodyText: 'y' }),
+  ];
+  assert.equal(W.folderCounts(notes, folders2)[fid], 1, 'one note counted in the folder');
+  assert.equal(W.folderCounts(notes, folders2).__none__, 1, 'one note counted as unfiled');
+  const deleted = W.deleteFolder(folders2, notes, fid);
+  assert.equal(deleted.folders.length, 1, 'only the deleted folder is gone');
+  assert.equal(deleted.moved, 1, 'one note moved out of the deleted folder');
+  assert.equal(deleted.notes.length, 2, 'no note is deleted with its folder');
+  assert.equal(deleted.notes[0].folderId, '', 'moved note now has no folder');
+  assert.equal(deleted.notes[0].title, 'In folder', 'moved note content intact');
+});
+
+test('folders: filter composes with course filter; migration keeps legacy notes', function () {
+  const window = makeWindow();
+  const W = window.LaboraWork;
+  const fid = W.createFolder([], 'MBG*3350', 'c-mbg').folder.id;
+  const notes = [
+    W.buildNote({ title: 'A', bodyText: 'x', courseId: 'c-mbg', folderId: fid }),
+    W.buildNote({ title: 'B', bodyText: 'y', courseId: 'c-mbg' }),
+    W.buildNote({ title: 'C', bodyText: 'z', courseId: 'other', folderId: fid }),
+  ];
+  assert.equal(W.filterNotes(notes, { folderId: fid }).length, 2, 'folder filter alone');
+  assert.equal(W.filterNotes(notes, { folderId: '__none__' }).length, 1, 'No-folder filter');
+  assert.equal(W.filterNotes(notes, { folderId: fid, courseId: 'c-mbg' }).length, 1, 'folder + course compose');
+  assert.equal(W.filterNotes(notes, { folderId: fid, courseId: 'other' }).length, 1, 'folder + other course compose');
+  assert.equal(W.filterNotes(notes, {}).length, 3, 'no folder filter means all notes');
+
+  // Legacy notes gain folderId '' and survive migration untouched.
+  const legacy = W.migrateNote({ title: 'Old', body: 'Kept verbatim.', date: '2026-11-20', courseId: 'c-mbg' });
+  assert.equal(legacy.folderId, '', 'legacy note migrates with no folder');
+  assert.equal(legacy.bodyText, 'Kept verbatim.');
+  // A note pointing at a folder that no longer exists is unfiled, not lost.
+  const w2 = makeWindow([{ title: 'Orphan', body: 'Still here.', date: '2026-11-21', folderId: 'gone' }]);
+  assert.equal(w2.Labora.state.notes.length, 1);
+  assert.equal(w2.Labora.state.notes[0].folderId, '', 'orphan folder reference reset to No folder');
+  assert.equal(w2.Labora.state.notes[0].bodyText, 'Still here.');
+});
+
+test('UI: create a folder, file a note in it, filter, rename, delete', function () {
+  const window = makeWindow([
+    { title: 'qPCR run', body: 'Ct 24.1', date: '2026-11-20', courseId: 'c-mbg' },
+    { title: 'Titration log', body: 'Endpoint pink', date: '2026-11-21' },
+  ]);
+  assert.ok(q(window, '#nb-folder-filter'), 'folder filter select renders');
+  assert.ok(q(window, '#nb-folder-form'), 'create-folder form renders');
+  assert.ok(q(window, '#notebook').textContent.includes('No folder (2)'), 'unfiled count shown');
+  assert.ok(q(window, '#notebook').textContent.includes('All notes (2)'));
+
+  // Course context: filtering by a course pre-fills the new-folder name.
+  const courseSel = q(window, '#nb-course-filter');
+  courseSel.value = 'c-mbg';
+  courseSel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok(q(window, '#nb-new-folder-name').value.includes('MBG*3350'), 'new folder defaults to the filtered course name');
+
+  // Create the folder.
+  const nameInput = q(window, '#nb-new-folder-name');
+  nameInput.value = 'MBG*3350';
+  q(window, '#nb-folder-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(window.Labora.state.noteFolders.length, 1, 'folder saved in state');
+  const fid = window.Labora.state.noteFolders[0].id;
+  assert.ok(q(window, '#notebook').textContent.includes('MBG*3350 (0)'), 'new folder listed with a zero count');
+
+  // File the first listed note (Titration log, newest first) in the folder.
+  // Clear the course filter first so both notes are listed again.
+  const courseSel2 = q(window, '#nb-course-filter');
+  courseSel2.value = '';
+  courseSel2.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(qa(window, '.note-card').length, 2, 'both notes listed again after clearing the course filter');
+  click(window, '[data-edit-note]');
+  const folderSel = q(window, '#note-form select[name="folderId"]');
+  assert.ok(folderSel, 'note form has a folder picker');
+  folderSel.value = fid;
+  q(window, '#note-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  const filed = window.Labora.state.notes.filter(function (n) { return n.title === 'Titration log'; })[0];
+  assert.equal(filed.folderId, fid, 'note assigned to the folder');
+  assert.ok(q(window, '#notebook').textContent.includes('MBG*3350 (1)'), 'folder count rises to 1');
+  assert.ok(q(window, '#notebook').textContent.includes('No folder (1)'), 'unfiled count falls to 1');
+
+  // Folder filter narrows the list; No-folder filter shows the other note.
+  const ff = q(window, '#nb-folder-filter');
+  ff.value = fid;
+  ff.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(qa(window, '.note-card').length, 1, 'folder filter shows only the filed note');
+  ff.value = '__none__';
+  ff.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(qa(window, '.note-card').length, 1, 'No-folder filter shows only the unfiled note');
+  assert.ok(q(window, '#notebook').textContent.includes('qPCR run'), 'the unfiled note is the qPCR one');
+  ff.value = '';
+  ff.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(qa(window, '.note-card').length, 2, 'clearing the folder filter shows all notes');
+
+  // Rename the folder inline.
+  click(window, '[data-nb-rename]');
+  const renameInput = q(window, '#nb-rename-input');
+  assert.ok(renameInput, 'rename input appears');
+  renameInput.value = 'MBG*3350 — labs';
+  click(window, '[data-nb-rename-save]');
+  assert.equal(window.Labora.state.noteFolders[0].name, 'MBG*3350 — labs', 'folder renamed in state');
+
+  // Delete the folder (two-step): the note survives, unfiled.
+  click(window, '[data-nb-delete]');
+  assert.ok(q(window, '#notebook').textContent.includes('nothing is deleted'), 'delete warns notes are moved, not deleted');
+  click(window, '[data-nb-delete-confirm]');
+  assert.equal(window.Labora.state.noteFolders.length, 0, 'folder deleted');
+  assert.equal(window.Labora.state.notes.length, 2, 'both notes survive the folder delete');
+  const moved = window.Labora.state.notes.filter(function (n) { return n.title === 'Titration log'; })[0];
+  assert.equal(moved.folderId, '', 'filed note moved to No folder');
+  assert.ok(moved.bodyText.includes('Endpoint pink'), 'moved note content intact');
+});

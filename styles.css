@@ -588,3 +588,7 @@ svg text{font-family:Inter,system-ui,sans-serif}
 .nb-history{border-top:1px solid var(--border);margin-top:10px;padding-top:8px}
 .nb-history ul{list-style:none;padding:0;display:grid;gap:10px}
 .nb-history li{border:1px solid var(--border);border-radius:8px;padding:8px}
+.nb-folders{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:10px 0}
+.nb-folders h3{margin:0 0 8px}
+.nb-folder-list{list-style:none;padding:0;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px}
+.nb-folder-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}

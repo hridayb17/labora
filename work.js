@@ -177,6 +177,17 @@
       s.notes = s.notes.map(migrateNote).filter(Boolean);
       if (JSON.stringify(s.notes) !== before) { try { window.Labora.save(); } catch (e) { /* save is best-effort here */ } }
     }
+    // Notebook folders: stored in state.noteFolders and synced like
+    // notes. Notes pointing at a folder that no longer exists are
+    // moved to "No folder" — their content is never dropped.
+    if (typeof normaliseFolders === 'function') {
+      s.noteFolders = normaliseFolders(s.noteFolders);
+      var folderIds = {};
+      s.noteFolders.forEach(function (f) { folderIds[f.id] = true; });
+      s.notes.forEach(function (n) {
+        if (n && n.folderId && !folderIds[n.folderId]) n.folderId = '';
+      });
+    }
   }
 
   // Parse 'YYYY-MM-DD' as a local date (avoids UTC shift).
@@ -700,8 +711,83 @@
 
   // Notebook UI state (local, not persisted).
   var nbQuery = '', nbCourse = '', nbTag = '', nbKind = '';
+  var nbFolder = ''; // '' = all folders, '__none__' = no folder, else a folder id
+  var nbRenamingId = null, nbDeletingId = null;
   var nbEditingId = null, nbHistoryId = null;
   var nbPendingAttachments = [];
+
+  function newFolderId() { return 'folder-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36); }
+
+  // ---- Notebook folders (pure model) ----
+  // A folder is { id, name, courseId, createdAt }. Notes carry a
+  // folderId ('' = no folder). Folders live in state.noteFolders, so
+  // they persist and sync exactly like notes do. Deleting a folder
+  // never deletes its notes — they move to "No folder".
+  function normaliseFolder(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var name = String(raw.name == null ? '' : raw.name).trim().slice(0, 80);
+    if (!name) return null;
+    return {
+      id: String(raw.id || newFolderId()),
+      name: name,
+      courseId: String(raw.courseId || ''),
+      createdAt: String(raw.createdAt || new Date().toISOString())
+    };
+  }
+  function normaliseFolders(list) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (raw) {
+      var f = normaliseFolder(raw);
+      if (f && !seen[f.id]) { seen[f.id] = true; out.push(f); }
+    });
+    return out;
+  }
+  function createFolder(folders, name, courseId) {
+    var clean = String(name == null ? '' : name).trim().slice(0, 80);
+    if (!clean) return { ok: false, error: 'Give the folder a name first.' };
+    var list = normaliseFolders(folders);
+    var dup = list.filter(function (f) { return f.name.toLowerCase() === clean.toLowerCase(); })[0];
+    if (dup) return { ok: false, error: 'A folder called "' + dup.name + '" already exists.' };
+    var folder = { id: newFolderId(), name: clean, courseId: String(courseId || ''), createdAt: new Date().toISOString() };
+    list.push(folder);
+    return { ok: true, folders: list, folder: folder };
+  }
+  function renameFolder(folders, id, name) {
+    var clean = String(name == null ? '' : name).trim().slice(0, 80);
+    if (!clean) return { ok: false, error: 'Give the folder a name first.' };
+    var list = normaliseFolders(folders);
+    var target = list.filter(function (f) { return f.id === id; })[0];
+    if (!target) return { ok: false, error: 'That folder no longer exists.' };
+    var dup = list.filter(function (f) { return f.id !== id && f.name.toLowerCase() === clean.toLowerCase(); })[0];
+    if (dup) return { ok: false, error: 'A folder called "' + dup.name + '" already exists.' };
+    target.name = clean;
+    return { ok: true, folders: list, folder: target };
+  }
+  // Delete a folder: its notes are moved to "No folder", never deleted.
+  function deleteFolder(folders, notes, id) {
+    var list = normaliseFolders(folders);
+    var kept = list.filter(function (f) { return f.id !== id; });
+    var moved = 0;
+    var updated = (Array.isArray(notes) ? notes : []).map(function (n) {
+      if (n && n.folderId === id) { moved++; var c = Object.assign({}, n); c.folderId = ''; return c; }
+      return n;
+    });
+    return { folders: kept, notes: updated, moved: moved };
+  }
+  function folderCounts(notes, folders) {
+    var counts = { __none__: 0 };
+    normaliseFolders(folders).forEach(function (f) { counts[f.id] = 0; });
+    (Array.isArray(notes) ? notes : []).forEach(function (n) {
+      var fid = n && n.folderId ? String(n.folderId) : '';
+      if (fid && Object.prototype.hasOwnProperty.call(counts, fid)) counts[fid]++;
+      else counts.__none__++;
+    });
+    return counts;
+  }
+  function folderById(folders, id) {
+    if (!id) return null;
+    return normaliseFolders(folders).filter(function (f) { return f.id === id; })[0] || null;
+  }
 
   function noteId() { return 'note-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36); }
 
@@ -820,6 +906,7 @@
       createdAt: created,
       updatedAt: updated,
       courseId: String(raw.courseId || ''),
+      folderId: String(raw.folderId || ''),
       tags: parseTags((Array.isArray(raw.tags) ? raw.tags : []).join(',')),
       kind: KIND_LABELS[raw.kind] ? raw.kind : 'general',
       template: String(raw.template || ''),
@@ -843,6 +930,7 @@
       bodyHtml: bodyHtml,
       date: now, createdAt: now, updatedAt: now,
       courseId: String(fields.courseId || ''),
+      folderId: String(fields.folderId || ''),
       tags: parseTags(fields.tags || ''),
       kind: KIND_LABELS[fields.kind] ? fields.kind : 'general',
       template: String(fields.template || ''),
@@ -871,6 +959,7 @@
       note.body = note.bodyText;
     }
     if (patch.courseId != null) note.courseId = String(patch.courseId);
+    if (patch.folderId != null) note.folderId = String(patch.folderId);
     if (patch.tags != null) note.tags = parseTags(patch.tags);
     if (patch.kind != null && KIND_LABELS[patch.kind]) note.kind = patch.kind;
     if (patch.template != null) note.template = String(patch.template);
@@ -908,6 +997,10 @@
     f = f || {};
     var out = (notes || []).slice();
     if (f.courseId) out = out.filter(function (n) { return n.courseId === f.courseId; });
+    // Folder filter composes with the course filter: '__none__' means
+    // notes with no folder; a folder id means only that folder.
+    if (f.folderId === '__none__') out = out.filter(function (n) { return !n.folderId; });
+    else if (f.folderId) out = out.filter(function (n) { return n.folderId === f.folderId; });
     if (f.kind) out = out.filter(function (n) { return (n.kind || 'general') === f.kind; });
     if (f.tag) out = out.filter(function (n) { return (n.tags || []).indexOf(f.tag) !== -1; });
     if (f.query) out = searchNotes(out, f.query);
@@ -952,6 +1045,10 @@
   function printableEntryHtml(note) {
     var n = migrateNote(note) || note;
     var course = courseNameFor(n);
+    var folder = null;
+    try {
+      if (n.folderId && window.Labora && window.Labora.state) folder = folderById(window.Labora.state.noteFolders, n.folderId);
+    } catch (e) { folder = null; }
     return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(n.title || 'Notebook entry') + ' — Labora</title>' +
       '<style>body{font-family:Georgia,serif;color:#111;max-width:700px;margin:32px auto;padding:0 16px;line-height:1.5}' +
       'h1{font-size:22px;border-bottom:2px solid #46E8B1;padding-bottom:8px}' +
@@ -962,6 +1059,7 @@
       '<h1>' + esc(n.title || 'Untitled note') + '</h1>' +
       '<p class="meta">Labora Notebook · ' + esc(KIND_LABELS[n.kind] || 'General note') +
       (course ? ' · Course: ' + esc(course) : '') +
+      (folder ? ' · Folder: ' + esc(folder.name) : '') +
       '<br>Created: ' + esc(fmtStamp(n.createdAt)) + ' · Last edited: ' + esc(fmtStamp(n.updatedAt)) + '</p>' +
       ((n.tags || []).length ? '<p>' + n.tags.map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('') + '</p>' : '') +
       '<div>' + renderNoteBody(n) + '</div>' +
@@ -1007,7 +1105,9 @@
     // Migrate legacy entries in place (idempotent; preserves everything).
     state().notes = state().notes.map(migrateNote).filter(Boolean);
     var all = sortedNotes(state().notes);
-    var visible = filterNotes(all, { query: nbQuery, courseId: nbCourse, tag: nbTag, kind: nbKind });
+    var folders = normaliseFolders(state().noteFolders);
+    var counts = folderCounts(all, folders);
+    var visible = filterNotes(all, { query: nbQuery, courseId: nbCourse, tag: nbTag, kind: nbKind, folderId: nbFolder });
     var tags = allTags(all);
     var editing = nbEditingId ? all.filter(function (n) { return n.id === nbEditingId; })[0] || null : null;
     var editAttachments = editing ? (editing.attachments || []).slice() : nbPendingAttachments;
@@ -1017,6 +1117,9 @@
       var cname = courseNameFor(n), ccolor = courseColorFor(n);
       if (cname) courseTag = ' <span class="type-tag" style="background:' + esc(ccolor || '#A28AFF') + ';color:#0B141A;">' + esc(cname) + '</span>';
       var tagChips = (n.tags || []).map(function (t) { return '<button type="button" class="btn-small nb-tag" data-nb-tag="' + esc(t) + '">#' + esc(t) + '</button>'; }).join(' ');
+      var folderTag = '';
+      var noteFolder = folderById(folders, n.folderId);
+      if (noteFolder) folderTag = ' <span class="type-tag" style="background:#30434C;">' + esc(noteFolder.name) + '</span>';
       var atts = (n.attachments || []).length
         ? '<p class="muted">Attachments: ' + n.attachments.map(function (a) { return '<a href="' + esc(a.dataUrl) + '" download="' + esc(a.name) + '">' + esc(a.name) + ' (' + Math.round(a.size / 1024) + ' KB)</a>'; }).join(', ') + '</p>' : '';
       var hist = '';
@@ -1031,7 +1134,7 @@
         hist = '<p class="muted">No previous versions yet — edit this entry and the version before your edit will be kept here.</p>';
       }
       return '<li class="note-card"><div class="note-head"><strong>' + esc(n.title || 'Untitled note') + '</strong>' +
-        '<span class="muted">Created ' + esc(fmtStamp(n.createdAt)) + ' · Edited ' + esc(fmtStamp(n.updatedAt)) + '</span>' + courseTag + kindBadge(n) + '</div>' +
+        '<span class="muted">Created ' + esc(fmtStamp(n.createdAt)) + ' · Edited ' + esc(fmtStamp(n.updatedAt)) + '</span>' + courseTag + folderTag + kindBadge(n) + '</div>' +
         '<div class="nb-body">' + renderNoteBody(n) + '</div>' +
         (tagChips ? '<p>' + tagChips + '</p>' : '') + atts + hist +
         '<div class="row">' +
@@ -1039,6 +1142,38 @@
         '<button type="button" class="btn-small" data-history-note="' + esc(n.id) + '">History (' + (n.history || []).length + ')</button> ' +
         '<button type="button" class="btn-small" data-print-note="' + esc(n.id) + '">Export PDF / Print</button> ' +
         '<button type="button" class="btn-small btn-danger" data-delete-note="' + esc(n.id) + '">Delete</button></div></li>';
+    }
+
+    // Folder panel rows: filter, rename (inline) and delete (two-step
+    // in-app confirm — deleting a folder moves its notes to No folder,
+    // it never deletes the notes themselves).
+    function folderRow(f) {
+      var n = counts[f.id] || 0;
+      var course = '';
+      if (f.courseId && window.LaboraCourses && window.LaboraCourses.get) {
+        var c = window.LaboraCourses.get(f.courseId);
+        if (c) course = ' · ' + esc(window.LaboraCourses.displayName(c));
+      }
+      if (nbRenamingId === f.id) {
+        return '<li class="nb-folder-row"><input type="text" id="nb-rename-input" maxlength="80" value="' + esc(f.name) + '" aria-label="Rename folder"> ' +
+          '<button type="button" class="btn-small" data-nb-rename-save="' + esc(f.id) + '">Save</button> ' +
+          '<button type="button" class="btn-small" data-nb-rename-cancel>Cancel</button></li>';
+      }
+      if (nbDeletingId === f.id) {
+        return '<li class="nb-folder-row">Delete "' + esc(f.name) + '"? Its ' + n + ' note' + (n === 1 ? '' : 's') + ' move' + (n === 1 ? 's' : '') + ' to No folder — nothing is deleted. ' +
+          '<button type="button" class="btn-small btn-danger" data-nb-delete-confirm="' + esc(f.id) + '">Delete folder</button> ' +
+          '<button type="button" class="btn-small" data-nb-delete-cancel>Cancel</button></li>';
+      }
+      return '<li class="nb-folder-row"><button type="button" class="btn-small' + (nbFolder === f.id ? ' active' : '') + '" data-nb-folder="' + esc(f.id) + '">' + esc(f.name) + ' (' + n + ')' + course + '</button> ' +
+        '<button type="button" class="btn-small" data-nb-rename="' + esc(f.id) + '">Rename</button> ' +
+        '<button type="button" class="btn-small btn-danger" data-nb-delete="' + esc(f.id) + '">Delete</button></li>';
+    }
+    // A new folder created while a course filter is active defaults to
+    // that course's name — the "course folder" from the spec.
+    function defaultFolderName() {
+      if (!nbCourse || !window.LaboraCourses || !window.LaboraCourses.get) return '';
+      var c = window.LaboraCourses.get(nbCourse);
+      return c ? window.LaboraCourses.displayName(c) : '';
     }
 
     host.innerHTML =
@@ -1055,9 +1190,26 @@
         '<select id="nb-tag-filter" aria-label="Filter by tag"><option value="">All tags</option>' +
           tags.map(function (t) { return '<option value="' + esc(t) + '"' + (nbTag === t ? ' selected' : '') + '>#' + esc(t) + '</option>'; }).join('') +
         '</select>' +
+        '<select id="nb-folder-filter" aria-label="Filter by folder"><option value="">All folders</option>' +
+          '<option value="__none__"' + (nbFolder === '__none__' ? ' selected' : '') + '>No folder (' + counts.__none__ + ')</option>' +
+          folders.map(function (f) { return '<option value="' + esc(f.id) + '"' + (nbFolder === f.id ? ' selected' : '') + '>' + esc(f.name) + ' (' + (counts[f.id] || 0) + ')</option>'; }).join('') +
+        '</select>' +
         '<button type="button" class="btn-small" id="nb-export-all">Export all (JSON)</button>' +
       '</div>' +
-      '<p class="muted">' + visible.length + ' of ' + all.length + ' note' + (all.length === 1 ? '' : 's') + (nbQuery || nbCourse || nbTag || nbKind ? ' matching the filters' : '') + '.</p>' +
+      '<div class="nb-folders"><h3>Folders</h3>' +
+      '<ul class="nb-folder-list">' +
+        '<li><button type="button" class="btn-small' + (nbFolder === '' ? ' active' : '') + '" data-nb-folder="">All notes (' + all.length + ')</button></li>' +
+        '<li><button type="button" class="btn-small' + (nbFolder === '__none__' ? ' active' : '') + '" data-nb-folder="__none__">No folder (' + counts.__none__ + ')</button></li>' +
+        folders.map(folderRow).join('') +
+      '</ul>' +
+      '<form id="nb-folder-form" class="form-stack">' +
+        '<label>New folder <input type="text" id="nb-new-folder-name" maxlength="80" placeholder="e.g. MBG*3350" value="' + esc(defaultFolderName()) + '"></label>' +
+        '<label>Course (optional — names the folder after the course) <select id="nb-new-folder-course">' +
+          (window.LaboraCourses && window.LaboraCourses.courseOptionsHtml ? window.LaboraCourses.courseOptionsHtml(nbCourse || '') : '<option value="">— No course —</option>') +
+        '</select></label>' +
+        '<div class="form-actions"><button type="submit" class="btn-primary">Create folder</button></div>' +
+      '</form></div>' +
+      '<p class="muted">' + visible.length + ' of ' + all.length + ' note' + (all.length === 1 ? '' : 's') + (nbQuery || nbCourse || nbTag || nbKind || nbFolder ? ' matching the filters' : '') + '.</p>' +
       (visible.length
         ? '<ul class="note-list">' + visible.map(noteCard).join('') + '</ul>'
         : (all.length
@@ -1072,6 +1224,13 @@
         '<label>Title <input type="text" name="title" required maxlength="120" placeholder="e.g. qPCR run — MBG*3350" value="' + esc(editing ? editing.title : '') + '"></label>' +
         '<label>Course (optional) <select name="courseId">' +
           (window.LaboraCourses && window.LaboraCourses.courseOptionsHtml ? window.LaboraCourses.courseOptionsHtml(editing ? (editing.courseId || '') : '') : '<option value="">— No course —</option>') +
+        '</select></label>' +
+        '<label>Folder (optional) <select name="folderId">' +
+          '<option value="">— No folder —</option>' +
+          folders.map(function (f) {
+            var sel = editing ? editing.folderId === f.id : nbFolder === f.id;
+            return '<option value="' + esc(f.id) + '"' + (sel ? ' selected' : '') + '>' + esc(f.name) + '</option>';
+          }).join('') +
         '</select></label>' +
         '<label>Type <select name="kind">' +
           Object.keys(KIND_LABELS).map(function (k) { return '<option value="' + k + '"' + ((editing ? editing.kind : 'general') === k ? ' selected' : '') + '>' + esc(KIND_LABELS[k]) + '</option>'; }).join('') +
@@ -1101,6 +1260,68 @@
     if (kf) kf.addEventListener('change', function () { nbKind = kf.value; renderNotebook(); });
     var tf = $('nb-tag-filter');
     if (tf) tf.addEventListener('change', function () { nbTag = tf.value; renderNotebook(); });
+    var ff = $('nb-folder-filter');
+    if (ff) ff.addEventListener('change', function () { nbFolder = ff.value; renderNotebook(); });
+    host.querySelectorAll('[data-nb-folder]').forEach(function (b) {
+      b.addEventListener('click', function () { nbFolder = b.getAttribute('data-nb-folder'); renderNotebook(); });
+    });
+    // Folder create / rename / delete — all in-app, no native dialogs.
+    var folderForm = $('nb-folder-form');
+    if (folderForm) folderForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var nameInput = $('nb-new-folder-name');
+      var courseSel = $('nb-new-folder-course');
+      var name = nameInput ? nameInput.value : '';
+      var courseId = courseSel ? courseSel.value : '';
+      if (!name.trim() && courseId && window.LaboraCourses && window.LaboraCourses.get) {
+        var cc = window.LaboraCourses.get(courseId);
+        if (cc) name = window.LaboraCourses.displayName(cc);
+      }
+      var res = createFolder(state().noteFolders, name, courseId);
+      if (!res.ok) { toast(res.error); return; }
+      state().noteFolders = res.folders;
+      save(); render(); toast('Folder "' + res.folder.name + '" created.');
+    });
+    var newFolderCourse = $('nb-new-folder-course');
+    if (newFolderCourse) newFolderCourse.addEventListener('change', function () {
+      var nameInput = $('nb-new-folder-name');
+      if (nameInput && !nameInput.value.trim() && newFolderCourse.value && window.LaboraCourses && window.LaboraCourses.get) {
+        var c = window.LaboraCourses.get(newFolderCourse.value);
+        if (c) nameInput.value = window.LaboraCourses.displayName(c);
+      }
+    });
+    host.querySelectorAll('[data-nb-rename]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        nbRenamingId = b.getAttribute('data-nb-rename'); nbDeletingId = null; renderNotebook();
+        var inp = $('nb-rename-input'); if (inp) { inp.focus(); inp.select(); }
+      });
+    });
+    host.querySelectorAll('[data-nb-rename-save]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var inp = $('nb-rename-input');
+        var res = renameFolder(state().noteFolders, b.getAttribute('data-nb-rename-save'), inp ? inp.value : '');
+        if (!res.ok) { toast(res.error); return; }
+        state().noteFolders = res.folders; nbRenamingId = null; save(); render(); toast('Folder renamed.');
+      });
+    });
+    host.querySelectorAll('[data-nb-rename-cancel]').forEach(function (b) {
+      b.addEventListener('click', function () { nbRenamingId = null; renderNotebook(); });
+    });
+    host.querySelectorAll('[data-nb-delete]').forEach(function (b) {
+      b.addEventListener('click', function () { nbDeletingId = b.getAttribute('data-nb-delete'); nbRenamingId = null; renderNotebook(); });
+    });
+    host.querySelectorAll('[data-nb-delete-confirm]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var res = deleteFolder(state().noteFolders, state().notes, b.getAttribute('data-nb-delete-confirm'));
+        state().noteFolders = res.folders; state().notes = res.notes;
+        if (nbFolder && nbFolder !== '__none__' && !folderById(state().noteFolders, nbFolder)) nbFolder = '';
+        nbDeletingId = null; save(); render();
+        toast('Folder deleted — ' + res.moved + ' note' + (res.moved === 1 ? '' : 's') + ' moved to No folder.');
+      });
+    });
+    host.querySelectorAll('[data-nb-delete-cancel]').forEach(function (b) {
+      b.addEventListener('click', function () { nbDeletingId = null; renderNotebook(); });
+    });
     var expAll = $('nb-export-all');
     if (expAll) expAll.addEventListener('click', function () {
       if (downloadJson('labora-notebook.json', JSON.stringify(all, null, 2))) toast('Notebook exported as JSON.');
@@ -1220,6 +1441,8 @@
       var fd = new FormData(form);
       var title = String(fd.get('title') || '').trim();
       var noteCourseId = String(fd.get('courseId') || '').trim();
+      var noteFolderId = String(fd.get('folderId') || '').trim();
+      if (noteFolderId && !folderById(folders, noteFolderId)) noteFolderId = ''; // folder was deleted elsewhere
       var kind = String(fd.get('kind') || 'general');
       var tagsRaw = String(fd.get('tags') || '');
       var template = String(fd.get('template') || '');
@@ -1228,11 +1451,11 @@
       var bodyText = plainTextFromHtml(sanitizeRichHtml(bodyHtml));
       if (!title || !bodyText) { toast('Title and note text are required.'); return; }
       if (editing) {
-        updateNote(editing, { title: title, bodyHtml: bodyHtml, courseId: noteCourseId, tags: tagsRaw, kind: kind, template: template, attachments: editAttachments });
+        updateNote(editing, { title: title, bodyHtml: bodyHtml, courseId: noteCourseId, folderId: noteFolderId, tags: tagsRaw, kind: kind, template: template, attachments: editAttachments });
         nbEditingId = null; nbPendingAttachments = [];
         save(); render(); toast('Note updated — previous version kept in history.');
       } else {
-        var note = buildNote({ title: title, bodyHtml: bodyHtml, courseId: noteCourseId, tags: tagsRaw, kind: kind, template: template, attachments: nbPendingAttachments });
+        var note = buildNote({ title: title, bodyHtml: bodyHtml, courseId: noteCourseId, folderId: noteFolderId, tags: tagsRaw, kind: kind, template: template, attachments: nbPendingAttachments });
         state().notes.unshift(note);
         nbPendingAttachments = [];
         save(); render(); toast('Note saved.');
@@ -1368,6 +1591,10 @@
     renderNoteBody: renderNoteBody, plainTextFromHtml: plainTextFromHtml,
     validateAttachment: validateAttachment, cleanAttachments: cleanAttachments,
     printableEntryHtml: printableEntryHtml, printEntry: printEntry,
+    // Notebook folders (pure model), exported for tests.
+    createFolder: createFolder, renameFolder: renameFolder, deleteFolder: deleteFolder,
+    folderCounts: folderCounts, normaliseFolder: normaliseFolder,
+    normaliseFolders: normaliseFolders, folderById: folderById,
     KIND_LABELS: KIND_LABELS, TEMPLATES: TEMPLATES,
     MAX_ATTACHMENT_BYTES: MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_NOTE: MAX_ATTACHMENTS_PER_NOTE
   };
