@@ -153,18 +153,194 @@
     { id: "dnaviewer", icon: "🧬", title: "DNA Viewer", desc: "Sequence, GC%, complement, reverse complement." }
   ];
 
-  function render() {
-    var list = $("#instrument-list");
-    list.innerHTML = "";
-    INSTRUMENTS.forEach(function (ins) {
-      var c = L.el('<div class="card game-card" role="button" tabindex="0" aria-label="Open ' + ins.title + '"><h3>' + ins.icon + " " + ins.title + "</h3><p>" + ins.desc + "</p></div>");
-      c.appendChild(btn("Open →", function () { openInstrument(ins.id); }, "primary"));
-      c.addEventListener("click", function (e) { if (e.target.closest("button")) return; openInstrument(ins.id); });
-      c.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openInstrument(ins.id); } });
-      list.appendChild(c);
+  // ---- Equipment library: search, category filters, recently used ----
+  // Categories are assigned per instrument (registry discipline alone
+  // would hide chemistry: chromatography is an organic-chemistry
+  // technique, titration/pH/balance are analytical chemistry, NMR and IR
+  // are organic chemistry — they get equal weight to the bio categories).
+  // Bioinformatics has no simulated instrument yet: its filter honestly
+  // shows an empty state instead of inventing one.
+  var INS_CATEGORY = {
+    microscope: 'Cell Biology', pipette: 'Molecular Biology', spectro: 'Biochemistry',
+    titration: 'Analytical Chemistry', gel: 'Molecular Biology', chrom: 'Organic Chemistry',
+    enzyme: 'Biochemistry', centrifuge: 'Molecular Biology', pcr: 'Molecular Biology',
+    phmeter: 'Analytical Chemistry', balance: 'Analytical Chemistry', dnaviewer: 'Genetics',
+    'gram-stain': 'Microbiology', vortex: 'Molecular Biology', 'water-bath': 'Molecular Biology',
+    hplc: 'Analytical Chemistry', 'mass-spec': 'Analytical Chemistry', 'flow-cytometer': 'Cell Biology',
+    autoclave: 'Microbiology', 'incubator-shaker': 'Microbiology', 'minus80-freezer': 'Molecular Biology',
+    nmr: 'Organic Chemistry', 'ir-spectrometer': 'Organic Chemistry'
+  };
+  var LIB_CATS = ['All', 'Molecular Biology', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics'];
+  var DEEPENED = { microscope: 1, pipette: 1, spectro: 1, titration: 1, gel: 1 };
+  var LIB_STATE = { q: '', cat: 'All' };
+  var CONCEPT_FOR_INS = { microscope: 'microscopy', pipette: 'pipetting', spectro: 'spectro', titration: 'titration', gel: 'gel', chrom: 'chromatography', enzyme: 'enzyme', centrifuge: 'rcf', pcr: 'pcr', phmeter: 'titration', balance: 'measurement', dnaviewer: 'basepairing' };
+  // Distinctive line-art illustration per instrument (SVG/CSS only).
+  function insArt(id) {
+    var s = {
+      microscope: '<circle cx="32" cy="26" r="10"/><path d="M32 36 L26 52 M32 36 L40 52 M20 56 h24"/><path d="M38 18 L48 8"/>',
+      pipette: '<path d="M28 6 h8 v26 l4 14 -8 12 -8 -12 4 -14 z"/><path d="M28 20 h8"/>',
+      spectro: '<rect x="10" y="14" width="44" height="34" rx="4"/><rect x="16" y="22" width="20" height="10" rx="2"/><path d="M44 26 h6 M44 40 h6"/>',
+      titration: '<path d="M26 6 h12 M32 6 v22 M28 28 h8 l-2 8 h-4 z"/><path d="M22 44 h20 l-4 12 h-12 z"/>',
+      gel: '<rect x="10" y="12" width="44" height="40" rx="4"/><path d="M18 20 v28 M28 20 v22 M38 20 v26 M48 20 v18"/>',
+      chrom: '<rect x="16" y="8" width="32" height="48" rx="3"/><path d="M16 48 h32"/><circle cx="32" cy="38" r="4"/><circle cx="32" cy="26" r="3"/>',
+      enzyme: '<path d="M12 52 C 20 50, 22 30, 32 24 C 42 18, 48 16, 54 16"/><path d="M12 52 h42 M12 12 v40"/>',
+      centrifuge: '<circle cx="32" cy="32" r="20"/><circle cx="32" cy="32" r="6"/><circle cx="32" cy="18" r="4"/><circle cx="32" cy="46" r="4"/><circle cx="18" cy="32" r="4"/><circle cx="46" cy="32" r="4"/>',
+      pcr: '<rect x="12" y="18" width="40" height="28" rx="4"/><circle cx="22" cy="32" r="5"/><circle cx="32" cy="32" r="5"/><circle cx="42" cy="32" r="5"/>',
+      phmeter: '<rect x="14" y="10" width="36" height="22" rx="4"/><path d="M20 20 h16 M20 25 h10"/><path d="M32 32 v14 M28 46 h8"/>',
+      balance: '<path d="M32 12 v36 M14 52 h36"/><path d="M32 16 L16 24 M32 16 L48 24"/><path d="M16 24 a6 6 0 0 0 12 0 z M36 24 a6 6 0 0 0 12 0 z"/>',
+      dnaviewer: '<path d="M22 8 C 42 20, 42 28, 22 32 C 10 36, 10 44, 22 56"/><path d="M42 8 C 22 20, 22 28, 42 32 C 54 36, 54 44, 42 56"/>'
+    }[id];
+    if (!s) s = '<path d="M24 14 h16 l-3 22 a8 8 0 0 1 -10 0 z"/><path d="M24 14 h16"/>';
+    return '<svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true" fill="none" stroke="#46E8B1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">' + s + '</svg>';
+  }
+  function difficultyOf(rec) {
+    if (!rec) return '—';
+    if (rec.modelType === 'conceptual') return 'Not simulated';
+    if (DEEPENED[rec.id]) return 'Intermediate';
+    return 'Introductory';
+  }
+  function readingsSaved(title) {
+    try {
+      var notes = (L.state && Array.isArray(L.state.notes)) ? L.state.notes : [];
+      var n = 0;
+      notes.forEach(function (nt) { if (nt.title && nt.title.indexOf(title + ' — ') === 0) n++; });
+      return n;
+    } catch (e) { return 0; }
+  }
+  function recordRecent(id) {
+    try {
+      if (!L.state) return;
+      if (!L.state.progress || typeof L.state.progress !== 'object') L.state.progress = {};
+      var r = L.state.progress.recentInstruments;
+      if (!Array.isArray(r)) r = [];
+      r = [id].concat(r.filter(function (x) { return x !== id; })).slice(0, 5);
+      L.state.progress.recentInstruments = r;
+      if (L.save) L.save();
+    } catch (e) { /* recently-used is a nicety, never break the instrument */ }
+  }
+  function recentInstruments() {
+    try {
+      var r = (L.state && L.state.progress && Array.isArray(L.state.progress.recentInstruments)) ? L.state.progress.recentInstruments : [];
+      return r.filter(function (id) { return !!regRec(id); });
+    } catch (e) { return []; }
+  }
+  function insCard(rec) {
+    var id = rec.id;
+    var cat = INS_CATEGORY[id] || 'Molecular Biology';
+    var saved = readingsSaved(rec.name);
+    var recent = recentInstruments().indexOf(id) !== -1;
+    var card = L.el('<div class="card ins-card" data-ins-cat="' + esc(cat) + '">' +
+      '<div class="ins-art">' + insArt(id) + '</div>' +
+      '<h3>' + esc(rec.name) + '</h3>' +
+      '<p class="muted ins-meta">' + esc(rec.discipline || '') + ' · ' + esc(difficultyOf(rec)) + '</p>' +
+      '<p>' + esc(rec.description || '') + '</p>' +
+      '<p><span class="badge ins-badge">' + esc(modelTypeLabel(rec.modelType)) + '</span>' +
+      (recent ? ' <span class="badge ins-recent">Recently used</span>' : '') + '</p>' +
+      (saved ? '<p class="muted">' + saved + ' reading' + (saved === 1 ? '' : 's') + ' saved to Notebook</p>' : '') +
+      '<div class="ins-launch"></div></div>');
+    var launch = $('.ins-launch', card);
+    if (rec.modelType === 'fully-interactive') {
+      launch.appendChild(btn('Open →', function () { openInstrument(id); }, 'primary'));
+    } else if (rec.modelType === 'simplified') {
+      if (id === 'gram-stain') {
+        launch.appendChild(btn('Play in Play Lab →', function () { if (L) L.show('play'); if (window.LaboraPlay && typeof window.LaboraPlay.open === 'function') window.LaboraPlay.open('gram'); }, 'primary'));
+      } else {
+        launch.appendChild(btn('See in Play Lab →', function () { if (L) L.show('play'); }, 'primary'));
+      }
+      launch.insertAdjacentHTML('beforeend', '<p class="muted" style="margin:6px 0 0">Simplified — a guided version inside Play Lab, not the full instrument.</p>');
+    } else {
+      launch.insertAdjacentHTML('beforeend', '<p class="muted" style="margin:6px 0 0">Conceptual only — Labora explains this instrument but does not simulate it.</p>');
+      launch.appendChild(btn('Read about it in Lab Concepts →', function () { if (L) L.show('concepts'); }));
+    }
+    return card;
+  }
+  function renderGrid() {
+    var grid = $('#ins-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    var q = LIB_STATE.q.trim().toLowerCase();
+    var list = (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS : []).filter(function (rec) {
+      if (LIB_STATE.cat !== 'All' && (INS_CATEGORY[rec.id] || '') !== LIB_STATE.cat) return false;
+      if (!q) return true;
+      return (rec.name + ' ' + (rec.description || '') + ' ' + (rec.discipline || '')).toLowerCase().indexOf(q) !== -1;
     });
+    if (!list.length) {
+      grid.innerHTML = '<p class="muted">No instruments in this category yet — Labora has no simulation for it. ' +
+        (LIB_STATE.cat === 'Bioinformatics'
+          ? 'Bioinformatics on Labora today is the DNA Viewer (sequence, GC%, Tm) under Genetics, and the Lab Concepts library.'
+          : 'Try another category, or clear the search.') + '</p>';
+      return;
+    }
+    list.forEach(function (rec) { grid.appendChild(insCard(rec)); });
+  }
+  function renderLibrary() {
+    var list = $('#instrument-list');
+    if (!list) return;
+    var recents = recentInstruments();
+    var counts = {};
+    (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS : []).forEach(function (rec) {
+      var c = INS_CATEGORY[rec.id] || 'Other';
+      counts[c] = (counts[c] || 0) + 1;
+    });
+    list.innerHTML =
+      '<div class="ins-search" role="search"><label for="ins-q">Search instruments <input type="search" id="ins-q" placeholder="e.g. titration, gel, NMR" value="' + esc(LIB_STATE.q) + '"></label></div>' +
+      '<div class="ins-filters" role="group" aria-label="Filter by category">' +
+      LIB_CATS.map(function (c) {
+        var n = c === 'All' ? (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS.length : 0) : (counts[c] || 0);
+        return '<button type="button" class="btn btn-small ins-filter' + (LIB_STATE.cat === c ? ' primary' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + ' (' + n + ')</button>';
+      }).join('') + '</div>' +
+      (recents.length
+        ? '<div class="ins-recent-row"><p class="muted" style="margin:6px 0">Recently used:</p><div class="row">' +
+          recents.map(function (id) { var r = regRec(id); return r ? '<button type="button" class="btn btn-small" data-recent="' + esc(id) + '">' + esc(r.name) + '</button>' : ''; }).join('') +
+          '</div></div>'
+        : '') +
+      '<div class="ins-grid" id="ins-grid"></div>';
+    renderGrid();
+    var qi = $('#ins-q', list);
+    if (qi) qi.addEventListener('input', function () { LIB_STATE.q = qi.value; renderGrid(); });
+    $all('.ins-filter', list).forEach(function (b) {
+      b.addEventListener('click', function () { LIB_STATE.cat = b.getAttribute('data-cat'); renderLibrary(); });
+    });
+    $all('[data-recent]', list).forEach(function (b) {
+      b.addEventListener('click', function () { openInstrument(b.getAttribute('data-recent')); });
+    });
+  }
+
+  function render() {
+    renderLibrary();
     var st = $("#instrument-stage");
     if (st && !st.innerHTML.trim()) st.innerHTML = '<p class="muted">Pick an instrument above.</p>';
+  }
+
+  // Workstation toolbar (bottom of every instrument panel): Reset
+  // re-opens the same instrument fresh; Fullscreen expands the stage;
+  // Help explains the model and links to the matching Lab Concept.
+  // Undo is not shown: no instrument model supports undo.
+  function wsTools(wrap, registryId) {
+    var actions = $('.ins-actions', wrap);
+    if (!actions) return;
+    actions.classList.add('ws-toolbar');
+    var helpBox = L.el('<div class="ws-help" style="display:none"><p class="muted"></p></div>');
+    var rec = registryId ? regRec(registryId) : null;
+    var helpText = 'This panel is a live simulation: change a setting and the output is recomputed from the stated model. Nothing here is a recorded video or a made-up number.' +
+      (rec && rec.assumptions ? ' Assumptions: ' + rec.assumptions : '');
+    helpBox.querySelector('p').textContent = helpText;
+    wrap.insertBefore(helpBox, actions);
+    actions.appendChild(btn('↺ Reset', function () { if (registryId) openInstrument(registryId); }));
+    actions.appendChild(btn('⛶ Fullscreen', function () {
+      var stg = $('#instrument-stage');
+      if (stg && stg.requestFullscreen) { try { var p = stg.requestFullscreen(); if (p && p.catch) p.catch(function () { if (L.toast) L.toast('Fullscreen is not available in this browser.'); }); } catch (e) { if (L.toast) L.toast('Fullscreen is not available in this browser.'); } }
+      else if (L.toast) L.toast('Fullscreen is not available in this browser.');
+    }));
+    actions.appendChild(btn('? Help', function () {
+      var open = helpBox.style.display !== 'none';
+      helpBox.style.display = open ? 'none' : 'block';
+    }));
+    var cid = CONCEPT_FOR_INS[registryId];
+    if (cid) {
+      var cb = btn('Read the concept →', function () { if (L) L.show('concepts'); });
+      helpBox.appendChild(cb);
+    }
   }
 
   // Generic panel: controls = [{key,label,min,max,step,value,unit}] (sliders),
@@ -211,12 +387,14 @@
     function update() { $(".ins-out", wrap).innerHTML = compute(vals); }
     update();
     setTimeout(scrollStage, 30);
+    wrap.classList.add('ws-generic');
     $(".ins-actions", wrap).appendChild(btn("💾 Save reading to Notebook", function () {
       L.saveNote(title + " — instrument reading", $(".ins-out", wrap).innerText + "\nModel: " + model);
     }));
     var mvBtn = molViewBtn(molId);
     if (mvBtn) $(".ins-actions", wrap).appendChild(mvBtn);
     $(".ins-actions", wrap).appendChild(btn("← Back to instruments", function () { render(); $("#instrument-stage").innerHTML = '<p class="muted">Pick an instrument above.</p>'; }));
+    wsTools(wrap, registryId);
     return { update: update, vals: vals };
   }
 
@@ -239,6 +417,7 @@
     var mvBtn2 = molViewBtn(molId);
     if (mvBtn2) actions.appendChild(mvBtn2);
     actions.appendChild(btn("← Back to instruments", function () { render(); $("#instrument-stage").innerHTML = '<p class="muted">Pick an instrument above.</p>'; }));
+    wsTools(wrap, registryId);
     setTimeout(scrollStage, 30);
     return { wrap: wrap, body: $(".ins-body", wrap) };
   }
@@ -1237,6 +1416,7 @@
   };
 
   function openInstrument(id) {
+    recordRecent(id);
     var fn = OPEN[id];
     if (fn) fn();
   }

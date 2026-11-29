@@ -963,6 +963,7 @@
         '<div><label for="exam-source">Questions from</label><select id="exam-source">' +
           '<option value="bank">General question bank</option>' +
           '<option value="sample">Sample MBG manual (DNA Extraction)</option>' +
+          '<option value="sample-micro">Sample Microbiology manual (Bacterial Growth Curve)</option>' +
           (manual ? '<option value="manual">' + esc(manual.name) + ' (your generated lab)</option>' : '') +
         '</select></div>' +
         '<div><label for="exam-count">Questions</label><select id="exam-count"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></div>' +
@@ -1016,6 +1017,16 @@
         return r.text();
       }).then(function (text) {
         begin(generateFromText(text, 'Sample MBG manual \u2014 DNA Extraction', { count: cfg.count, difficulty: cfg.difficulty, topics: cfg.topics, types: cfg.types, seed: 'sample-mbg-manual' }));
+      }).catch(function (e) { if (note) note.textContent = e.message; });
+      return;
+    }
+    if (cfg.source === 'sample-micro') {
+      if (note) note.textContent = 'Loading the sample manual\u2026';
+      fetch('samples/sample-micr-growth-curve.txt').then(function (r) {
+        if (!r.ok) throw new Error('Sample manual could not be loaded (' + r.status + ').');
+        return r.text();
+      }).then(function (text) {
+        begin(generateFromText(text, 'Sample Microbiology manual \u2014 Bacterial Growth Curve', { count: cfg.count, difficulty: cfg.difficulty, topics: cfg.topics, types: cfg.types, seed: 'sample-micr-growth-curve' }));
       }).catch(function (e) { if (note) note.textContent = e.message; });
       return;
     }

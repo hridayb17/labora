@@ -192,7 +192,7 @@
     var fn = GAMES_IMPL[id];
     if (fn) fn();
     var stage = document.getElementById("game-stage");
-    if (stage) setTimeout(function () { stage.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30);
+    if (stage) setTimeout(function () { if (stage.scrollIntoView) { try { stage.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* jsdom / old browsers: scrolling is a nicety */ } } }, 30);
   }
 
   // ================= 1. TITRATION =================
@@ -1698,5 +1698,5 @@
     bradford: gameBradford
   };
 
-  window.LaboraPlay = { render: render, _debug: function () { return debugState; } };
+  window.LaboraPlay = { render: render, open: openGame, _debug: function () { return debugState; } };
 })();

@@ -30,7 +30,7 @@
   var PREVIEW_CHARS = 500;
 
   var KNOWN_DISCIPLINES = ['molecular biology', 'genetics', 'chemistry', 'biochemistry', 'microbiology', 'cell biology', 'analytical chemistry'];
-  var TOOLKIT_IDS = ['molarity', 'dilution', 'a260', 'tm', 'ddct', 'serial', 'rcf', 'beer'];
+  var TOOLKIT_IDS = ['molarity', 'dilution', 'a260', 'tm', 'ddct', 'serial', 'rcf', 'beer', 'stoich', 'yield'];
   var MOL_IDS = ['replication', 'transcription', 'translation', 'pcr', 'gel', 'enzyme', 'membrane', 'mitosis', 'crispr', 'titration', 'spectro', 'microscopy', 'basepairing', 'diffusion', 'chromatography', 'folding', 'gene-expression'];
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -43,6 +43,22 @@
     if (n < 1024) return n + ' B';
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
     return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+  // Display label for a document. Documents with the same name (e.g. two
+  // pastes both called "Pasted manual") are indistinguishable in a
+  // dropdown, so a duplicate name gets its date/time and size appended.
+  // A unique name is shown unchanged.
+  function docLabel(doc, all) {
+    if (!doc) return '';
+    var list = all || docs;
+    var dup = false;
+    (list || []).forEach(function (x) { if (x.id !== doc.id && x.name === doc.name) dup = true; });
+    if (!dup) return doc.name;
+    var when = '';
+    try {
+      when = new Date(doc.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    } catch (e) { when = ''; }
+    return doc.name + (when ? ' — ' + when : '') + ' · ' + fmtSize(doc.size || 0);
   }
   function uid() {
     return 'doc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -376,7 +392,9 @@
     { id: 'serial', re: /serial dilution/i },
     { id: 'rcf', re: /centrifug|rcf|x g\b|× g/i },
     { id: 'tm', re: /primer|tm\b|melting temp/i },
-    { id: 'molarity', re: /molarit/i }
+    { id: 'molarity', re: /molarit/i },
+    { id: 'stoich', re: /stoichiometr|limiting reagent|moles\b/i },
+    { id: 'yield', re: /percent yield|% yield|theoretical yield/i }
   ];
   var MOL_RULES = [
     { id: 'gel', re: /gel electrophoresis|agarose gel/i },
@@ -809,7 +827,8 @@
       '<p class="muted">No file? Paste the manual text below — Labora never forces a full manual copy-paste, but paste works when you only have the text.</p>' +
       '<textarea class="manual-paste" rows="6" placeholder="Paste your lab manual text here…" style="width:100%;max-width:640px"></textarea>' +
       '<div class="row"><button class="btn primary manual-paste-btn" type="button">Use pasted text</button>' +
-      '<button class="btn manual-sample-btn" type="button">Load the sample MBG manual</button></div>' +
+      '<button class="btn manual-sample-btn" type="button">Load the sample MBG manual</button>' +
+      '<button class="btn manual-sample-btn-micro" type="button">Load the sample microbiology manual</button></div>' +
       '<p class="muted">Photos (JPG/PNG): Labora shows a preview, but OCR is not available — paste the text or upload a PDF/DOCX instead. Your documents are stored ' + (loggedIn() ? 'in your account (2 MB total limit).' : 'in this browser only — log in to sync them to your account (2 MB total limit).') + '</p>';
 
     var drop = $('.manual-drop', host);
@@ -858,6 +877,22 @@
         renderList($('#manual-list'));
       }).catch(function (e) { setStatus(host, e.message, true); });
     });
+    // Second sample, from a different discipline: a microbiology growth
+    // curve (OD600 + viable count). Same loader, same honesty — the
+    // samples exist so every major can try Manual-to-Lab, not just MBG.
+    $('.manual-sample-btn-micro', host).addEventListener('click', function () {
+      setStatus(host, 'Loading the sample manual…');
+      fetch('samples/sample-micr-growth-curve.txt').then(function (r) {
+        if (!r.ok) throw new Error('Sample manual could not be loaded (' + r.status + ').');
+        return r.text();
+      }).then(function (text) {
+        var doc = { id: uid(), name: 'Sample Microbiology manual — Bacterial Growth Curve', size: text.length, type: 'text/plain', pages: null, text: clampText(text), createdAt: new Date().toISOString() };
+        return persistAdd(doc);
+      }).then(function () {
+        setStatus(host, 'Sample manual loaded. Press Analyse next to it to see the extraction.');
+        renderList($('#manual-list'));
+      }).catch(function (e) { setStatus(host, e.message, true); });
+    });
   }
 
   function addFile(file, host) {
@@ -896,7 +931,7 @@
     if (!host) return;
     var html = '<h3>Your documents (' + docs.length + ') — ' + fmtSize(totalBytes(docs)) + ' of 2 MB used · stored ' + esc(storageMode) + '</h3>';
     if (!docs.length) {
-      html += '<p class="muted">No documents yet. Upload a manual above, paste text, or load the sample MBG manual.</p>';
+      html += '<p class="muted">No documents yet. Upload a manual above, paste text, or load a sample manual — DNA Extraction (molecular biology) or Bacterial Growth Curve (microbiology).</p>';
       host.innerHTML = html;
       return;
     }
@@ -1296,6 +1331,7 @@
     extractInfo: extractInfo, buildSpec: buildSpec, validateSpec: validateSpec,
     extractFromFile: extractFromFile,
     listDocs: function () { return docs.slice(); },
+    docLabel: docLabel,
     getCurrentSpec: function () { return currentSpec; },
     getCurrentAnalysis: function () { return currentAnalysis; },
     SPEC_VERSION: SPEC_VERSION, MAX_TOTAL_BYTES: MAX_TOTAL_BYTES,

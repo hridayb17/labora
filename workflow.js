@@ -624,7 +624,14 @@
     if (window.LaboraManuals && typeof window.LaboraManuals.listDocs === 'function') {
       try {
         var docs = window.LaboraManuals.listDocs() || [];
-        for (var i = 0; i < docs.length; i++) if (docs[i].id === id) return docs[i].name;
+        for (var i = 0; i < docs.length; i++) {
+          if (docs[i].id === id) {
+            // Duplicate names get a distinguishing date/size (docLabel);
+            // a unique name is shown unchanged.
+            if (typeof window.LaboraManuals.docLabel === 'function') return window.LaboraManuals.docLabel(docs[i], docs);
+            return docs[i].name;
+          }
+        }
       } catch (e) { /* fall through */ }
     }
     return id;
@@ -799,7 +806,26 @@
     } else if (s.labId || s.labTitle) {
       html += '<p class="muted">Open the lab in Manual-to-Lab to see its instruments, quizzes and concepts here.</p>';
     }
-    html += '<div class="row"><button type="button" class="btn primary" data-open-workflow-lab="' + esc(s.labId || '') + '" data-lab-title="' + esc(s.labTitle || s.title) + '" data-course-id="' + esc(s.courseId || '') + '" data-manual-id="' + esc(s.manualId || '') + '"' + (s.labId ? '' : ' disabled') + '>Open pre/post-lab workflow →</button> ' +
+    // The workflow button must never be a dead disabled control: a
+    // session with no generated lab yet still gets a working button that
+    // says what is still needed. With a manual linked, the button goes
+    // to Manual-to-Lab to generate the lab; without even a manual, it
+    // opens the workflow page, where the lab picker lists every lab
+    // already generated (including one opened via the lab selector —
+    // opening a workflow there creates its record, but does not attach
+    // the lab to this session, so the card explains that instead of
+    // staying disabled).
+    var openBtn;
+    if (s.labId) {
+      openBtn = '<button type="button" class="btn primary" data-open-workflow-lab="' + esc(s.labId) + '" data-lab-title="' + esc(s.labTitle || s.title) + '" data-course-id="' + esc(s.courseId || '') + '" data-manual-id="' + esc(s.manualId || '') + '">Open pre/post-lab workflow →</button> ';
+    } else if (s.manualId) {
+      html += '<p class="muted">A manual is linked, but no lab has been generated from it yet — generate the lab to unlock this session’s pre/post-lab workflow.</p>';
+      openBtn = '<button type="button" class="btn primary" data-goto-manuals>Generate a lab from the linked manual →</button> ';
+    } else {
+      html += '<p class="muted">No lab generated for this session yet — generate one from its manual in Manual-to-Lab first, then the workflow unlocks here. Labs already generated are listed on the workflow page.</p>';
+      openBtn = '<button type="button" class="btn primary" data-goto-workflow>Open pre/post-lab workflow →</button> ';
+    }
+    html += '<div class="row">' + openBtn +
       '<button type="button" class="btn" data-goto-manuals>Open Manual-to-Lab →</button></div>';
     return html;
   }
@@ -816,6 +842,9 @@
     });
     Array.prototype.slice.call(root.querySelectorAll('[data-goto-manuals]')).forEach(function (b) {
       b.addEventListener('click', function () { if (L) L.show('manuals'); });
+    });
+    Array.prototype.slice.call(root.querySelectorAll('[data-goto-workflow]')).forEach(function (b) {
+      b.addEventListener('click', function () { if (L) L.show('workflow'); });
     });
     Array.prototype.slice.call(root.querySelectorAll('[data-open-workflow-lab]')).forEach(function (b) {
       b.addEventListener('click', function () {

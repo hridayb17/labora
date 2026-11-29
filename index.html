@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Labora — Your laboratory. Anywhere.</title>
-<meta name="description" content="Labora is a virtual laboratory for molecular biology students: drag-and-drop Play Lab games, simulated instruments, guided experiments, gel scan analysis, R Code Lab and a calendar. Don't just study science. Experience it.">
+<meta name="description" content="Labora is a virtual laboratory for science students across the bio majors — molecular & cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology and organic chemistry: simulated instruments, drag-and-drop Play Lab games, guided experiments, gel scan analysis, R Code Lab and a lab concepts library. Don't just study science. Experience it.">
 <meta property="og:title" content="Labora — Your laboratory. Anywhere.">
-<meta property="og:description" content="A virtual laboratory for molecular biology: Play Lab games, simulated instruments, guided experiments, gel analysis and R in the browser.">
+<meta property="og:description" content="A virtual laboratory for science students: instruments, Play Lab games, guided experiments, gel analysis, R in the browser and a lab concepts library.">
 <meta property="og:type" content="website">
 <script>
 /* Labora load guard — runs before every module script. A failed module
@@ -70,13 +70,15 @@ window.addEventListener('unhandledrejection', function (ev) {
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=2.0.0-phase2">
+<link rel="stylesheet" href="styles.css?v=2.1.0">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
 </head>
 <body>
 <header class="topbar">
+  <button id="nav-toggle" class="icon-btn" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="mainnav">☰</button>
   <a class="logo" href="#home" data-nav="home">labora<span class="dot">.</span></a>
   <div class="tagline">Your laboratory. Anywhere.</div>
+  <button id="sidebar-toggle" class="icon-btn" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">⟨⟩</button>
   <div class="mode-toggle" role="group" aria-label="Experience mode">
     <button id="mode-beginner" class="active" type="button">Beginner</button>
     <button id="mode-expert" type="button">Experienced</button>
@@ -84,30 +86,97 @@ window.addEventListener('unhandledrejection', function (ev) {
   <div class="xp" id="xp-badge">0 XP · Level 1</div>
   <div class="account-area" id="account-area"></div>
 </header>
-<nav class="mainnav" aria-label="Main navigation">
-  <div class="nav-group"><span>Start</span><button data-nav="home">Home</button><button data-nav="play">Play Lab</button></div>
-  <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button><button data-nav="manuals">Manual-to-Lab</button><button data-nav="workflow">Pre/Post-lab</button></div>
-  <div class="nav-group"><span>Learn</span><button data-nav="learn">Learn</button></div>
-  <div class="nav-group"><span>Analyze</span><button data-nav="analyse">Analyze</button></div>
-  <div class="nav-group"><span>My work</span><button data-nav="courses">My Courses</button><button data-nav="work" data-sub="notebook">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
-  <div class="nav-group"><span>More</span><button data-nav="more">Lab AI</button><button data-nav="more">Manuals</button></div>
+<div class="app-shell">
+<nav class="mainnav" id="mainnav" aria-label="Main navigation">
+  <details class="nav-group" open>
+    <summary><span class="nav-group-label">Start</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
+    <div class="nav-items">
+      <button data-nav="home" title="Overview — your dashboard"><span class="nav-ico" aria-hidden="true">⌂</span> Overview</button>
+      <button data-nav="home" data-sub="getting-started" title="Getting Started — your first lab"><span class="nav-ico" aria-hidden="true">🧭</span> Getting Started</button>
+    </div>
+  </details>
+  <details class="nav-group" open>
+    <summary><span class="nav-group-label">Do a lab</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
+    <div class="nav-items">
+      <button data-nav="lab" title="Virtual Lab — 12 simulated instruments"><span class="nav-ico" aria-hidden="true">🔬</span> Virtual Lab</button>
+      <button data-nav="play" title="Play Lab — drag-and-drop bench games"><span class="nav-ico" aria-hidden="true">🎮</span> Play Lab</button>
+      <button data-nav="experiments" title="Guided Experiments — step-by-step with calculations"><span class="nav-ico" aria-hidden="true">🧪</span> Guided Experiments</button>
+      <button data-nav="manuals" title="Manual-to-Lab — turn your lab manual into a virtual lab"><span class="nav-ico" aria-hidden="true">📄</span> Manual-to-Lab</button>
+      <button data-nav="workflow" title="Pre/Post-lab — prepare before, record after"><span class="nav-ico" aria-hidden="true">✅</span> Pre/Post-lab</button>
+    </div>
+  </details>
+  <details class="nav-group" open>
+    <summary><span class="nav-group-label">Learn</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
+    <div class="nav-items">
+      <button data-nav="learn" data-sub="mol-stage" title="Molecular View — animated molecular diagrams"><span class="nav-ico" aria-hidden="true">🧬</span> Molecular View</button>
+      <button data-nav="concepts" title="Lab Concepts — searchable library of lab concepts and techniques"><span class="nav-ico" aria-hidden="true">📚</span> Lab Concepts</button>
+      <button data-nav="learn" data-sub="exams" title="Practice and Assessments — exams and quizzes from your manuals"><span class="nav-ico" aria-hidden="true">📝</span> Practice &amp; Assessments</button>
+      <button data-nav="labai" title="Lab AI — currently in development"><span class="nav-ico" aria-hidden="true">✨</span> Lab AI <span class="soon-tag">Soon</span></button>
+    </div>
+  </details>
+  <details class="nav-group" open>
+    <summary><span class="nav-group-label">Analyze</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
+    <div class="nav-items">
+      <button data-nav="learn" data-sub="toolkit" title="Scientific Toolkit — molarity, dilutions, RCF, Beer–Lambert and more"><span class="nav-ico" aria-hidden="true">🧮</span> Scientific Toolkit</button>
+      <button data-nav="analyse" data-sub="gel-scan" title="Gel Scan — analyse a real gel photo"><span class="nav-ico" aria-hidden="true">🧫</span> Gel Scan</button>
+      <button data-nav="analyse" data-sub="results-analyzer-soon" title="Results Analyzer — currently in development"><span class="nav-ico" aria-hidden="true">📊</span> Results Analyzer <span class="soon-tag">Soon</span></button>
+      <button data-nav="analyse" data-sub="r-lab" title="R Code Lab — real R in your browser"><span class="nav-ico" aria-hidden="true">💻</span> R Code Lab</button>
+    </div>
+  </details>
+  <details class="nav-group" open>
+    <summary><span class="nav-group-label">My work</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
+    <div class="nav-items">
+      <button data-nav="courses" title="My Courses — manuals, labs and weekly sessions per course"><span class="nav-ico" aria-hidden="true">🎓</span> My Courses</button>
+      <button data-nav="work" data-sub="notebook" title="Notebook — your saved results and notes"><span class="nav-ico" aria-hidden="true">📓</span> Notebook</button>
+      <button data-nav="work" data-sub="projects" title="Projects — your saved work"><span class="nav-ico" aria-hidden="true">📁</span> Projects</button>
+      <button data-nav="work" data-sub="calendar" title="Calendar — labs, lectures and deadlines"><span class="nav-ico" aria-hidden="true">📅</span> Calendar</button>
+      <button data-nav="work" data-sub="profile" title="Scientific Profile — who you are and what you study"><span class="nav-ico" aria-hidden="true">👤</span> Scientific Profile</button>
+    </div>
+  </details>
+  <details class="nav-group" open>
+    <summary><span class="nav-group-label">More</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
+    <div class="nav-items">
+      <button data-nav="more" title="More — about Labora"><span class="nav-ico" aria-hidden="true">ℹ️</span> About Labora</button>
+    </div>
+  </details>
 </nav>
 
 <main>
 <section id="sec-home" class="page active">
   <div class="hero">
-    <h1>Don't just study science.<br><span>Experience it.</span></h1>
-    <p>Enter a virtual lab, play real bench skills as drag-and-drop games, run guided MBG experiments, analyze a real gel photo, and run R in your browser — no lab coat required.</p>
-    <div class="hero-cta"><button class="btn primary" data-nav="play">Start a lab →</button><button class="btn" data-nav="lab">Enter Laboratory</button></div>
-    <div id="next-up" class="next-up">No sessions scheduled yet — add one in Calendar.</div>
+    <div class="hero-copy">
+      <p class="hero-eyebrow">For every bench — MCB · Microbiology · Biochemistry · Cell Biology · Genetics · Biotechnology · Organic Chemistry</p>
+      <h1>Science has no closing hours.</h1>
+      <p class="hero-sub">An entire laboratory at your fingertips. Explore instruments, perform experiments and discover the science behind every result.</p>
+      <div class="hero-cta"><button class="btn primary" data-nav="lab">Enter the Laboratory</button><button class="btn" data-nav="learn" data-sub="toolkit">Explore Scientific Tools</button></div>
+      <div id="next-up" class="next-up">No sessions scheduled yet — add one in Calendar.</div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 320 260" width="320" height="260" role="img" aria-label="DNA double helix illustration">
+        <defs>
+          <linearGradient id="helixA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#46E8B1"/><stop offset="1" stop-color="#2bbd8a"/></linearGradient>
+          <linearGradient id="helixB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A28AFF"/><stop offset="1" stop-color="#7c5cf0"/></linearGradient>
+        </defs>
+        <path d="M110 10 C 210 60, 210 100, 110 130 C 30 155, 30 195, 110 250" fill="none" stroke="url(#helixA)" stroke-width="7" stroke-linecap="round"/>
+        <path d="M210 10 C 110 60, 110 100, 210 130 C 290 155, 290 195, 210 250" fill="none" stroke="url(#helixB)" stroke-width="7" stroke-linecap="round"/>
+        <g stroke="#30434C" stroke-width="4" stroke-linecap="round">
+          <line x1="132" y1="38" x2="188" y2="38"/><line x1="120" y1="78" x2="200" y2="78"/><line x1="132" y1="118" x2="188" y2="118"/><line x1="120" y1="158" x2="200" y2="158"/><line x1="132" y1="198" x2="188" y2="198"/><line x1="120" y1="232" x2="200" y2="232"/>
+        </g>
+        <g fill="#46E8B1"><circle cx="132" cy="38" r="6"/><circle cx="200" cy="78" r="6"/><circle cx="132" cy="118" r="6"/><circle cx="200" cy="158" r="6"/><circle cx="132" cy="198" r="6"/><circle cx="200" cy="232" r="6"/></g>
+        <g fill="#A28AFF"><circle cx="188" cy="38" r="6"/><circle cx="120" cy="78" r="6"/><circle cx="188" cy="118" r="6"/><circle cx="120" cy="158" r="6"/><circle cx="188" cy="198" r="6"/><circle cx="120" cy="232" r="6"/></g>
+      </svg>
+      <span class="mol-orb orb-1">○</span><span class="mol-orb orb-2">○</span><span class="mol-orb orb-3">○</span><span class="mol-orb orb-4">○</span>
+    </div>
   </div>
   <div id="daily-section">
     <div class="card" id="daily-challenge"></div>
     <div class="card" id="concept-day"></div>
     <div class="card" id="daily-drills"></div>
   </div>
+  <div class="card" id="prepare-next"></div>
+  <div id="home-dashboard" class="dashboard" aria-label="Your workspace"></div>
   <div id="home-start" class="card">
-    <h2>Start here — your first lab</h2>
+    <h2 id="getting-started">Start here — your first lab</h2>
     <p class="muted">New to Labora? Do these three things, in order. Each one takes a few minutes.</p>
     <ol style="margin:8px 0;padding-left:20px">
       <li><strong>Play a lab</strong> — try Titration: drag the bottles, stop at the first pink that stays pink.</li>
@@ -117,20 +186,31 @@ window.addEventListener('unhandledrejection', function (ev) {
     <div class="row"><button class="btn primary" data-nav="play">Play Titration →</button><button class="btn" data-nav="experiments">Try a guided experiment</button></div>
   </div>
   <button id="home-all-toggle" class="btn" type="button" style="margin:16px 0 0">Show all sections ↓</button>
-  <div class="cards" id="home-cards"></div>
+  <div class="cards feature-grid" id="home-cards"></div>
   <div class="card"><h2>Today's sessions</h2><div id="home-sessions"><p class="muted">No sessions yet. Add a lab, lecture, deadline or experiment in Calendar.</p></div>
   <button class="btn" data-nav="work" data-sub="calendar">Open Calendar</button></div>
-  <div class="card" id="prepare-next"></div>
-  <div class="card"><h2>Lab AI — coming soon</h2><p class="muted">Lab AI is not in this version yet — it will answer lab questions with real, cited references, and will not invent papers, measurements or results. Manual-to-Lab is live now: upload your lab manual and turn it into a virtual lab.</p><button class="btn" data-nav="manuals">Try Manual-to-Lab →</button></div>
+  <div class="card"><h2>Lab AI — coming soon</h2><p class="muted">Lab AI is not in this version yet — it will answer lab questions with real, cited references, and will not invent papers, measurements or results. Manual-to-Lab is live now: upload your lab manual and turn it into a virtual lab.</p><div class="row"><button class="btn" data-nav="labai">About Lab AI →</button><button class="btn" data-nav="manuals">Try Manual-to-Lab →</button></div></div>
 </section>
 
 <section id="sec-play" class="page"><h1>Play Lab</h1><p class="muted">Drag-and-drop bench games. One task at a time, with hints, scoring and a Notebook save. Works with touch and mouse; every game also has button fallbacks.</p><div class="cards" id="game-list"></div><div id="game-stage" class="stage"></div></section>
 
-<section id="sec-lab" class="page"><h1>Virtual Lab</h1><p class="muted">Twelve instruments, simulated from real models — not made-up numbers. Change a setting, watch the output change.</p><div class="cards" id="instrument-list"></div><div id="instrument-stage" class="stage"></div></section>
+<section id="sec-lab" class="page"><h1>Virtual Lab</h1><p class="muted">Instruments simulated from real models — not made-up numbers. Change a setting, watch the output change. Titration and chromatography sit alongside PCR and gels: this lab is for chemists as much as for biologists.</p><div class="workstation"><div class="ws-rail"><div class="ws-rail-head"><h2>Equipment library</h2></div><div id="instrument-list"></div></div><div class="ws-main"><div id="instrument-stage" class="stage ws-stage"></div></div></div></section>
 
 <section id="sec-experiments" class="page"><h1>Guided Experiments</h1><p class="muted">Step-by-step experiments with checkpoints. Save each result to your Notebook.</p><div class="cards" id="exp-list"></div><div id="exp-stage" class="stage"></div></section>
 
 <section id="sec-manuals" class="page"><h1>Manual-to-Lab</h1><p class="muted">Upload your lab manual and Labora turns it into a virtual lab — objectives, equipment, steps and quizzes, all traced back to lines in your manual. Rule-based extraction, no AI, nothing invented.</p>
+  <div class="card manual-flow">
+    <h2>How it works — live now, rule-based</h2>
+    <ol class="flow-steps" aria-label="Manual-to-Lab workflow">
+      <li><strong>Upload</strong><span>PDF, DOCX or TXT</span></li>
+      <li><strong>Understand</strong><span>Objectives, equipment, steps</span></li>
+      <li><strong>Simulate</strong><span>Matched to real instruments</span></li>
+      <li><strong>Visualize</strong><span>Molecular View animations</span></li>
+      <li><strong>Practice</strong><span>Pre/post-lab quizzes</span></li>
+      <li><strong>Analyze</strong><span>Calculators &amp; results</span></li>
+    </ol>
+    <p class="muted">Rule-based extraction, not AI: Labora matches your manual against its instrument registry and its calculator list. Anything it cannot simulate is labelled “Unsupported — conceptual explanation only”, never faked as a simulation. <span class="badge">Live — rule-based</span></p>
+  </div>
   <h2>Upload a manual</h2><div id="manual-upload" class="stage"></div>
   <h2>Your documents</h2><div id="manual-list" class="stage"></div>
   <h2>What Labora extracted — check &amp; correct</h2><div id="manual-analysis" class="stage"></div>
@@ -138,14 +218,24 @@ window.addEventListener('unhandledrejection', function (ev) {
 </section>
 
 <section id="sec-learn" class="page"><h1>Learn</h1>
+  <div class="card"><h2>Lab Concepts library</h2><p class="muted">Core lab concepts and techniques across every bio major — pipetting and aseptic technique, dilutions and molarity, spectrophotometry, gels, PCR, growth curves, and organic chemistry from stoichiometry to NMR. Every entry links to the instrument, game, experiment or calculator that teaches it.</p><button class="btn" data-nav="concepts">Browse Lab Concepts →</button></div>
   <h2>Molecular View</h2><div class="cards" id="mol-list"></div><div id="mol-stage" class="stage"></div>
   <h2>Scientific Toolkit</h2><div id="toolkit"></div>
   <h2>Check your understanding</h2><div id="quiz" class="stage"></div>
   <h2>Practical Exams &amp; Practice Assessments</h2><div id="exams" class="stage"></div>
 </section>
 
+<section id="sec-concepts" class="page"><h1>Lab Concepts</h1><p class="muted">A searchable library of the concepts and techniques behind your labs — for molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology, organic and analytical chemistry, and bioinformatics. Concepts with no simulation yet are labelled honestly, with a link to the closest available tool.</p><div id="concepts" class="stage"></div></section>
+
 <section id="sec-analyse" class="page"><h1>Analyze your results</h1>
   <h2>Gel Scan Analysis</h2><div id="gel-scan" class="stage"></div>
+  <div class="card coming-soon" id="results-analyzer-soon">
+    <p><span class="badge concept-nosim">Currently in Development</span></p>
+    <h2>Results Analyzer</h2>
+    <p class="muted">A dedicated workspace for comparing your real results with your expected ones — measurements, observations and calculations from your labs, side by side. It is not built yet: nothing here is a working analyzer.</p>
+    <p class="muted">Until it arrives, Gel Scan (above) analyses a real gel photo, and the Scientific Toolkit calculates concentrations, dilutions, RCF and yields from your own numbers.</p>
+    <div class="row"><button class="btn" data-nav="learn" data-sub="toolkit">Open Scientific Toolkit →</button><button class="btn" data-nav="workflow">Record results in Pre/Post-lab →</button></div>
+  </div>
   <h2>R Code Lab</h2><div id="r-lab" class="stage"></div>
 </section>
 
@@ -160,13 +250,65 @@ window.addEventListener('unhandledrejection', function (ev) {
   <h2>Scientific Profile</h2><div id="profile" class="stage"></div>
 </section>
 
+<section id="sec-labai" class="page">
+  <div class="labai-hero">
+    <div class="labai-glow" aria-hidden="true"></div>
+    <div class="labai-copy">
+      <p><span class="badge labai-status">● Currently in Development</span></p>
+      <h1>Meet your future lab partner.</h1>
+      <p class="labai-sub">An intelligent scientific assistant built exclusively for laboratory science. Understand your experiments, explore molecular mechanisms and discover the science behind every observation.</p>
+      <p class="labai-tag">Built for science. Designed for the lab.</p>
+      <div class="row"><button class="btn primary" data-nav="lab">Use the Virtual Lab now →</button><button class="btn" data-nav="manuals">Try Manual-to-Lab →</button></div>
+    </div>
+    <div class="labai-art" aria-hidden="true">
+      <svg viewBox="0 0 300 220" width="300" height="220" role="img" aria-label="Neural network and DNA illustration">
+        <g stroke="#A28AFF" stroke-width="1.5" opacity="0.55">
+          <line x1="60" y1="40" x2="150" y2="110"/><line x1="240" y1="40" x2="150" y2="110"/><line x1="60" y1="180" x2="150" y2="110"/><line x1="240" y1="180" x2="150" y2="110"/><line x1="60" y1="40" x2="240" y2="40"/><line x1="60" y1="180" x2="240" y2="180"/><line x1="60" y1="40" x2="60" y2="180"/><line x1="240" y1="40" x2="240" y2="180"/><line x1="150" y1="110" x2="150" y2="20"/><line x1="150" y1="110" x2="150" y2="200"/>
+        </g>
+        <g fill="#A28AFF"><circle class="labai-node" cx="60" cy="40" r="8"/><circle class="labai-node" cx="240" cy="40" r="8"/><circle class="labai-node" cx="60" cy="180" r="8"/><circle class="labai-node" cx="240" cy="180" r="8"/></g>
+        <g fill="#46E8B1"><circle class="labai-node" cx="150" cy="110" r="12"/><circle class="labai-node" cx="150" cy="20" r="6"/><circle class="labai-node" cx="150" cy="200" r="6"/></g>
+      </svg>
+    </div>
+  </div>
+  <h2>What Lab AI is being built to do</h2>
+  <p class="muted">Six capabilities, planned — not available yet. Nothing on this page answers questions, chats, or generates content. When Lab AI arrives it will answer with real, cited references and will not invent papers, measurements or results.</p>
+  <div class="cards">
+    <div class="card"><h3>📄 Manual-to-Lab</h3><p>Read your lab manual and turn it into a guided virtual lab — the rule-based version of this is live today in Manual-to-Lab.</p><p><span class="badge concept-nosim">Preview</span></p></div>
+    <div class="card"><h3>🧪 Live Lab Guidance</h3><p>Step-by-step guidance while you work through an experiment, grounded in your own manual and the instrument you have open.</p><p><span class="badge concept-nosim">Preview</span></p></div>
+    <div class="card"><h3>🧬 Molecular Intelligence</h3><p>Explain what is happening at the molecular scale — why a band moves, why a ratio is off, what a mechanism step does.</p><p><span class="badge concept-nosim">Preview</span></p></div>
+    <div class="card"><h3>📊 Results Analysis</h3><p>Help you read your own results: compare measured with expected, spot what does not fit, and suggest what to check next.</p><p><span class="badge concept-nosim">Preview</span></p></div>
+    <div class="card"><h3>📝 Personalized Assessments</h3><p>Practice questions built from your manuals and your past mistakes — the rule-based version is live today in Practice &amp; Assessments.</p><p><span class="badge concept-nosim">Preview</span></p></div>
+    <div class="card"><h3>🤝 Scientific Copilot</h3><p>A lab partner that knows your courses, your instruments and your notebook — and stays silent when it does not know.</p><p><span class="badge concept-nosim">Preview</span></p></div>
+  </div>
+  <div class="card labai-preview">
+    <p><span class="badge concept-nosim">Product preview — intended design, not a working feature</span></p>
+    <h2>How it is intended to work with your instruments</h2>
+    <p class="muted">Example only. Lab AI is not available, so none of this responds — these are the questions it is being designed to answer, shown so you can see the direction.</p>
+    <ul class="labai-examples">
+      <li><strong>Example question (preview only):</strong> “My A₂₆₀/A₂₈₀ is 1.5 — what does that mean?” <span class="muted">→ Intended: explain protein contamination and link to the Spectrophotometer and the DNA Purity experiment.</span></li>
+      <li><strong>Example question (preview only):</strong> “Why did my titration overshoot the endpoint?” <span class="muted">→ Intended: walk through the pH curve near the equivalence point, using the Titration instrument’s own model.</span></li>
+      <li><strong>Example question (preview only):</strong> “What is the limiting reagent in my synthesis?” <span class="muted">→ Intended: work it from your numbers with the Stoichiometry calculator, showing each step.</span></li>
+    </ul>
+  </div>
+  <div class="card"><h2>While you wait — everything below works today</h2>
+    <div class="row">
+      <button class="btn" data-nav="lab">Virtual Lab →</button>
+      <button class="btn" data-nav="learn" data-sub="toolkit">Scientific Toolkit →</button>
+      <button class="btn" data-nav="concepts">Lab Concepts →</button>
+      <button class="btn" data-nav="manuals">Manual-to-Lab →</button>
+      <button class="btn" data-nav="learn" data-sub="exams">Practice &amp; Assessments →</button>
+    </div>
+  </div>
+</section>
+
 <section id="sec-more" class="page"><h1>More</h1>
-  <div class="card"><h2>Lab AI — coming soon</h2><p>Lab AI is not included in this first published version. When it arrives it will answer lab questions with real, cited references — it will not invent papers, measurements or results. This version deliberately does not fake AI answers.</p></div>
+  <div class="card"><h2>Lab AI — coming soon</h2><p>Lab AI is not included in this version. When it arrives it will answer lab questions with real, cited references — it will not invent papers, measurements or results. This version deliberately does not fake AI answers.</p><button class="btn" data-nav="labai">About Lab AI →</button></div>
   <div class="card"><h2>Manual-to-Lab</h2><p>Upload a lab manual (PDF, DOCX or TXT) and Labora extracts its objectives, equipment, steps and calculations, shows them for you to correct, then builds a virtual lab from them — with equipment from Labora's own instrument registry only. Anything Labora cannot simulate is labelled "Unsupported — conceptual explanation only", never faked as a simulation. Try it in the Manual-to-Lab section.</p><button class="btn" data-nav="manuals">Open Manual-to-Lab →</button></div>
-  <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for molecular biology and genetics students. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
+  <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for science students — molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology and organic chemistry. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
 </section>
 </main>
-<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v2.0.0-phase2 — 2026-11-28</span></p></footer>
+</div>
+<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v2.1.0 — 2026-11-28</span></p></footer>
 <div id="toast" role="status"></div>
 <div id="auth-modal" class="auth-modal" style="display:none" role="dialog" aria-label="Account">
   <div class="auth-box">
@@ -174,21 +316,22 @@ window.addEventListener('unhandledrejection', function (ev) {
     <div id="auth-body"></div>
   </div>
 </div>
-<script src="vendor/pdf.min.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('vendor/pdf.min.js')"></script>
-<script src="vendor/mammoth.browser.min.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('vendor/mammoth.browser.min.js')"></script>
-<script src="core.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('core.js')"></script>
-<script src="auth.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('auth.js')"></script>
-<script src="playlab.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('playlab.js')"></script>
-<script src="instruments.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('instruments.js')"></script>
-<script src="experiments.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('experiments.js')"></script>
-<script src="analyze.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('analyze.js')"></script>
-<script src="daily.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('daily.js')"></script>
-<script src="work.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('work.js')"></script>
-<script src="registry.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('registry.js')"></script>
-<script src="manuals.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('manuals.js')"></script>
-<script src="exams.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('exams.js')"></script>
-<script src="courses.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('courses.js')"></script>
-<script src="workflow.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('workflow.js')"></script>
+<script src="vendor/pdf.min.js?v=2.1.0" onerror="window.__laboraScriptError('vendor/pdf.min.js')"></script>
+<script src="vendor/mammoth.browser.min.js?v=2.1.0" onerror="window.__laboraScriptError('vendor/mammoth.browser.min.js')"></script>
+<script src="core.js?v=2.1.0" onerror="window.__laboraScriptError('core.js')"></script>
+<script src="auth.js?v=2.1.0" onerror="window.__laboraScriptError('auth.js')"></script>
+<script src="playlab.js?v=2.1.0" onerror="window.__laboraScriptError('playlab.js')"></script>
+<script src="instruments.js?v=2.1.0" onerror="window.__laboraScriptError('instruments.js')"></script>
+<script src="experiments.js?v=2.1.0" onerror="window.__laboraScriptError('experiments.js')"></script>
+<script src="analyze.js?v=2.1.0" onerror="window.__laboraScriptError('analyze.js')"></script>
+<script src="daily.js?v=2.1.0" onerror="window.__laboraScriptError('daily.js')"></script>
+<script src="work.js?v=2.1.0" onerror="window.__laboraScriptError('work.js')"></script>
+<script src="registry.js?v=2.1.0" onerror="window.__laboraScriptError('registry.js')"></script>
+<script src="manuals.js?v=2.1.0" onerror="window.__laboraScriptError('manuals.js')"></script>
+<script src="exams.js?v=2.1.0" onerror="window.__laboraScriptError('exams.js')"></script>
+<script src="courses.js?v=2.1.0" onerror="window.__laboraScriptError('courses.js')"></script>
+<script src="workflow.js?v=2.1.0" onerror="window.__laboraScriptError('workflow.js')"></script>
+<script src="concepts.js?v=2.1.0" onerror="window.__laboraScriptError('concepts.js')"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });

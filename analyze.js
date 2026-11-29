@@ -821,6 +821,52 @@
             '= ' + c.toExponential(3) + ' M = ' + fmt(c * 1e6, 2) + ' µM',
             'Use the ε for your exact molecule and wavelength — the wrong ε gives a wrong answer.'] };
       }
+    },
+    {
+      id: 'stoich', title: 'Stoichiometry — moles & limiting reagent', hint: 'n = mass ÷ molar mass; the limiting reagent sets the yield',
+      inputs: [
+        { id: 'mass_a', label: 'Mass of reactant A (g)', value: '4.0' },
+        { id: 'mw_a', label: 'Molar mass of A (g/mol)', value: '2.016' },
+        { id: 'coef_a', label: 'Coefficient of A in the balanced equation', value: '2' },
+        { id: 'mass_b', label: 'Mass of reactant B (g)', value: '32.0' },
+        { id: 'mw_b', label: 'Molar mass of B (g/mol)', value: '32.00' },
+        { id: 'coef_b', label: 'Coefficient of B in the balanced equation', value: '1' },
+        { id: 'mw_p', label: 'Molar mass of product (g/mol)', value: '18.015' },
+        { id: 'coef_p', label: 'Coefficient of product in the balanced equation', value: '2' }
+      ],
+      calc: function (v) {
+        if (v.mass_a < 0 || v.mass_b < 0 || v.mw_a <= 0 || v.mw_b <= 0 || v.mw_p <= 0 || v.coef_a <= 0 || v.coef_b <= 0 || v.coef_p <= 0) return err('Masses and molar masses must be positive, and coefficients must be greater than 0.');
+        var nA = v.mass_a / v.mw_a, nB = v.mass_b / v.mw_b;
+        var perA = nA / v.coef_a, perB = nB / v.coef_b;
+        var limIsA = perA <= perB;
+        var limMol = limIsA ? nA : nB;
+        var limCoef = limIsA ? v.coef_a : v.coef_b;
+        var prodMol = limMol * (v.coef_p / limCoef);
+        var theo = prodMol * v.mw_p;
+        return { result: 'Limiting reagent: ' + (limIsA ? 'A' : 'B') + ' · Theoretical yield ≈ ' + fmt(theo, 1) + ' g',
+          working: ['Moles of A = ' + v.mass_a + ' ÷ ' + v.mw_a + ' = ' + fmt(nA, 3) + ' mol (' + fmt(perA, 3) + ' per coefficient)',
+            'Moles of B = ' + v.mass_b + ' ÷ ' + v.mw_b + ' = ' + fmt(nB, 3) + ' mol (' + fmt(perB, 3) + ' per coefficient)',
+            (limIsA ? 'A is limiting (smaller moles ÷ coefficient).' : 'B is limiting (smaller moles ÷ coefficient).'),
+            'Product moles = ' + fmt(limMol, 3) + ' × (' + v.coef_p + ' ÷ ' + limCoef + ') = ' + fmt(prodMol, 3) + ' mol',
+            'Theoretical mass = ' + fmt(prodMol, 3) + ' × ' + v.mw_p + ' = ' + fmt(theo, 1) + ' g'] };
+      }
+    },
+    {
+      id: 'yield', title: 'Percent yield', hint: '% yield = actual ÷ theoretical × 100',
+      inputs: [
+        { id: 'actual', label: 'Actual mass isolated (g)', value: '28.5' },
+        { id: 'theoretical', label: 'Theoretical yield (g)', value: '35.7' }
+      ],
+      calc: function (v) {
+        if (v.actual < 0 || v.theoretical <= 0) return err('Masses must be positive — and the theoretical yield must be greater than 0.');
+        var pct = (v.actual / v.theoretical) * 100;
+        var note = pct > 100 ? 'Above 100% means the product is wet, impure or mis-weighed — check it, do not celebrate it.'
+          : pct >= 80 ? 'A strong yield for most bench reactions.'
+          : pct >= 50 ? 'A moderate yield — product was likely lost in transfers or purification.'
+          : 'A low yield — check the limiting reagent, reaction time and purification steps.';
+        return { result: 'Percent yield ≈ ' + fmt(pct, 1) + '%',
+          working: ['% yield = actual ÷ theoretical × 100 = ' + v.actual + ' ÷ ' + v.theoretical + ' × 100 = ' + fmt(pct, 1) + '%', note] };
+      }
     }
   ];
 
@@ -832,6 +878,7 @@
     host.innerHTML = '';
     TOOLKIT.forEach(function (tool) {
       var card = document.createElement('div');
+      card.id = 'tk-card-' + tool.id; // deep-link target (Lab Concepts, workflow recommendations)
       card.className = 'card';
       // Advanced calculators (hidden behind an expander in Beginner mode):
       // Primer Tm, Serial dilution, RCF, Beer–Lambert. Molarity, Dilution,

@@ -143,6 +143,29 @@ test('weekly sessions: create, rename, reorder renumbers weeks, delete', () => {
   assert.equal(C.deleteSession(list, c.id, 'nope'), false);
 });
 
+test('deleting a session deletes its linked Calendar event (no orphan)', () => {
+  const window = makeWindow();
+  const C = window.LaboraCourses;
+  const list = [];
+  const c = C.addCourse(list, { name: 'Microbiology' });
+  const s1 = C.addSession(list, c.id, { title: 'Gram stain', date: '2026-11-02' });
+  const s2 = C.addSession(list, c.id, { title: 'Plating', date: '2026-11-09' });
+  // Link s1 to a calendar event, the way "Add to Calendar" does.
+  const st = window.Labora.state;
+  const ev = { id: 'ev-1', title: 'Gram stain', courseId: c.id, course: 'Microbiology', type: 'lab', date: '2026-11-02', time: '' };
+  st.events.push(ev);
+  s1.eventId = 'ev-1';
+  // An unrelated event must survive.
+  st.events.push({ id: 'ev-2', title: 'Gym', type: 'other', date: '2026-11-03', time: '' });
+  assert.equal(C.deleteSession(list, c.id, s1.id, st), true);
+  assert.equal(c.sessions.length, 1);
+  assert.equal(st.events.length, 1, 'the linked event goes with the session');
+  assert.equal(st.events[0].id, 'ev-2', 'unrelated events are untouched');
+  // Without state passed (old callers), only the session goes — no crash.
+  assert.equal(C.deleteSession(list, c.id, s2.id), true);
+  assert.equal(c.sessions.length, 0);
+});
+
 test('assign manual and generated lab: no duplicates, unassign clears session links', () => {
   const window = makeWindow();
   const C = window.LaboraCourses;
@@ -204,11 +227,11 @@ test('progress is computed only from real recorded activity', () => {
   assert.equal(p.assessments.xp, 15, 'only the fixed completion XP recorded on the linked entries');
 });
 
-test('suggestions: seven starting points, none forced', () => {
+test('suggestions: eleven starting points across the bio majors, none forced', () => {
   const window = makeWindow();
   const names = window.LaboraCourses.SUGGESTIONS.map((s) => s.name);
-  assert.equal(names.length, 7);
-  for (const want of ['Molecular Biology and Genetics', 'Organic Chemistry', 'Biochemistry', 'Microbiology', 'Analytical Chemistry', 'Cell Biology', 'Research Project']) {
+  assert.equal(names.length, 11);
+  for (const want of ['Molecular & Cellular Biology', 'Organic Chemistry', 'Molecular Biology and Genetics', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Biotechnology', 'Analytical Chemistry', 'Bioinformatics', 'Research Project']) {
     assert.ok(names.indexOf(want) !== -1, 'missing suggestion: ' + want);
   }
   // Suggestions do not create courses by themselves.

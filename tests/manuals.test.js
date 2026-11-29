@@ -148,6 +148,41 @@ test('generating a virtual lab from the sample manual produces a valid spec', ()
   assert.ok(spec.resultsWorkspace.fields.some((f) => f.key === 'a260'));
 });
 
+test('docLabel: duplicate names get a distinguishing date/size, unique names stay plain', () => {
+  const window = makeWindow();
+  const M = window.LaboraManuals;
+  assert.equal(typeof M.docLabel, 'function');
+  const a = { id: 'doc-1', name: 'Pasted manual', size: 1200, createdAt: '2026-11-28T10:00:00.000Z' };
+  const b = { id: 'doc-2', name: 'Pasted manual', size: 3400, createdAt: '2026-11-28T15:30:00.000Z' };
+  const solo = { id: 'doc-3', name: 'kinetics.pdf', size: 500, createdAt: '2026-11-28T09:00:00.000Z' };
+  const docs = [a, b, solo];
+  assert.equal(M.docLabel(solo, docs), 'kinetics.pdf', 'unique name shown unchanged');
+  const la = M.docLabel(a, docs);
+  const lb = M.docLabel(b, docs);
+  assert.notEqual(la, lb, 'two documents called "Pasted manual" must be distinguishable');
+  assert.match(la, /Pasted manual/);
+  assert.match(la, /1\.2 KB/, 'size distinguishes the documents');
+  assert.match(lb, /3\.3 KB/);
+});
+
+test('microbiology sample manual extracts into a valid spec (growth curve)', () => {
+  const window = makeWindow();
+  const M = window.LaboraManuals;
+  const MICRO = fs.readFileSync(path.join(ROOT, 'samples', 'sample-micr-growth-curve.txt'), 'utf8');
+  const a = M.extractInfo(MICRO, 'sample-micr-growth-curve.txt');
+  const spec = M.buildSpec(a, MICRO, {});
+  const check = M.validateSpec(spec);
+  assert.equal(check.valid, true, 'validateSpec errors: ' + check.errors.join('; '));
+  assert.ok(spec.title.includes('Growth Curve'), 'title: ' + spec.title);
+  assert.equal(spec.discipline, 'microbiology');
+  assert.ok(spec.steps.length >= 8, 'steps: ' + spec.steps.length);
+  assert.ok(spec.equipment.some((e) => e.registryId === 'spectro'), 'spectrophotometer (OD600) should link');
+  assert.ok(spec.calculators.some((c) => c.id === 'serial'), 'serial dilution calculator should link');
+  assert.ok(spec.calculators.some((c) => c.id === 'dilution'), 'dilution calculator should link');
+  assert.ok(spec.quizzes.preLab.length >= 1, 'pre-lab quiz empty');
+  assert.ok(spec.quizzes.postLab.length >= 1, 'post-lab quiz empty');
+});
+
 test('validateSpec rejects bad specs', () => {
   const window = makeWindow();
   const M = window.LaboraManuals;

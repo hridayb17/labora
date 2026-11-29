@@ -1,0 +1,58 @@
+MICR*2420 — Laboratory 6: Bacterial Growth Curve and Viable Cell Count
+
+Course: MICR*2420 — Microbiology
+Week: 6
+Duration: 3 hours
+
+1. Objectives
+- Measure the growth of an Escherichia coli culture over time using optical density at 600 nm (OD600).
+- Plot a bacterial growth curve and identify the lag, log (exponential), stationary and death phases.
+- Calculate the specific growth rate and the doubling time of the culture from OD600 readings taken during log phase.
+- Determine the viable cell count of the culture by serial dilution and spread plating, and express the result as colony-forming units per millilitre (CFU/mL).
+- Explain why OD600 measures turbidity rather than counting live cells, and why a plate count is needed for viable numbers.
+
+2. Background
+Bacteria growing in a closed batch culture pass through four phases. In lag phase the cells adjust to the medium and little division occurs. In log phase the cells divide at a constant maximum rate, so the population doubles at regular intervals. In stationary phase growth stops as nutrients run out and waste accumulates. In death phase cells die faster than they divide.
+Optical density at 600 nm (OD600) measures how much light a culture scatters. It rises as the cell number rises, so it tracks growth in real time without opening the flask. It does not distinguish live cells from dead ones, and it stops being proportional to cell number at high densities (above an OD600 of about 1.0 the sample should be diluted before reading).
+During log phase the cell number follows N = N0 x e^(mu x t), where mu is the specific growth rate. The doubling time is td = ln(2) / mu. From two OD600 readings in log phase, mu = ln(OD2 / OD1) / (t2 - t1). For example, if OD600 rises from 0.20 at 60 minutes to 0.80 at 120 minutes, mu = ln(0.80 / 0.20) / 60 min = ln(4) / 60 = 1.386 / 60 = 0.0231 per min, and the doubling time is ln(2) / 0.0231 = 0.693 / 0.0231 = 30 minutes.
+A viable count measures only cells able to form colonies. The culture is diluted in a ten-fold serial dilution, a known volume (usually 0.1 mL) of a countable dilution is spread on an agar plate, and colonies are counted after incubation. CFU/mL = colonies counted / (volume plated in mL x total dilution factor). Only plates with 30 to 300 colonies are counted: fewer than 30 is not statistically reliable, and more than 300 colonies merge and cannot be counted accurately. For example, 86 colonies from 0.1 mL of a 10^-6 dilution gives 86 / (0.1 x 10^-6) = 86 / 10^-7 = 8.6 x 10^8 CFU/mL.
+
+3. Equipment and Materials
+- Spectrophotometer (600 nm) and cuvettes
+- E. coli overnight culture in nutrient broth
+- Sterile nutrient broth (blank) and sterile saline for dilutions
+- Micropipette (P200 and P1000) and sterile tips
+- Nutrient agar plates
+- Sterile spreader (hockey stick) and Bunsen burner
+- Incubator (37 degrees C)
+- Vortex mixer
+
+4. Procedure
+1. Blank the spectrophotometer at 600 nm with sterile nutrient broth.
+2. Aseptically transfer 1 mL of the overnight E. coli culture into 99 mL of fresh sterile nutrient broth in a flask. Mix gently.
+3. Immediately take a 1 mL sample, read its OD600, and record the time as t = 0.
+4. Incubate the flask at 37 degrees C with shaking.
+5. Every 30 minutes for 4 hours, take a 1 mL sample and read its OD600. If a reading is above 1.0, dilute the sample 1 in 10 with sterile broth, read it, and multiply by 10.
+6. Plot OD600 against time on semi-log graph paper, or log(OD600) against time, and identify the log phase.
+7. While the growth curve runs, prepare a ten-fold serial dilution of the culture: transfer 0.1 mL into 0.9 mL sterile saline, vortex, and repeat to 10^-7.
+8. Spread 0.1 mL of the 10^-5, 10^-6 and 10^-7 dilutions onto separate nutrient agar plates using a sterile spreader. Work near the Bunsen burner flame and keep plates closed except while spreading.
+9. Incubate the plates inverted at 37 degrees C overnight.
+10. Count the colonies on the countable plate (30 to 300 colonies) and calculate CFU/mL.
+
+5. Expected Observations
+- OD600 stays low during lag phase, then rises steeply and steadily during log phase, levels off in stationary phase, and may fall slowly in death phase.
+- On a log scale the log phase is a straight line; its slope is the specific growth rate.
+- The countable plate shows well-separated colonies; the more dilute plates show fewer colonies and the more concentrated plates show a lawn or too many colonies to count.
+
+6. Calculations
+- Specific growth rate: mu = ln(OD2 / OD1) / (t2 - t1), using two readings inside log phase.
+- Doubling time: td = ln(2) / mu.
+- Viable count: CFU/mL = colonies / (volume plated in mL x dilution factor).
+
+7. Controls
+- Sterile broth blank for every OD600 reading, so the medium itself does not add to the absorbance.
+- A sterile saline plate (no culture spread) incubated alongside the dilution plates, to show the plates and technique were sterile.
+
+8. Safety
+- E. coli K-12 is a Biosafety Level 1 organism. Wear a lab coat and gloves, tie back long hair, and disinfect the bench before and after work.
+- Work aseptically near the Bunsen burner flame. Never pipette by mouth. Dispose of cultures, tips and plates in the biohazard container, never in the regular waste.

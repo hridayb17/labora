@@ -34,12 +34,16 @@
 
   var COLORS = ['#46E8B1', '#A28AFF', '#F3B96B', '#7ED957', '#6EC6FF', '#FF8A7A', '#E8B1FF', '#9AA5B1'];
   var SUGGESTIONS = [
-    { name: 'Molecular Biology and Genetics', code: 'MBG', color: '#46E8B1' },
+    { name: 'Molecular & Cellular Biology', code: 'MCB', color: '#46E8B1' },
     { name: 'Organic Chemistry', code: 'CHEM', color: '#A28AFF' },
-    { name: 'Biochemistry', code: 'BIOC', color: '#F3B96B' },
+    { name: 'Molecular Biology and Genetics', code: 'MBG', color: '#46E8B1' },
     { name: 'Microbiology', code: 'MICR', color: '#7ED957' },
-    { name: 'Analytical Chemistry', code: 'AN CHEM', color: '#6EC6FF' },
+    { name: 'Biochemistry', code: 'BIOC', color: '#F3B96B' },
     { name: 'Cell Biology', code: 'CELL', color: '#FF8A7A' },
+    { name: 'Genetics', code: 'GEN', color: '#E8B1FF' },
+    { name: 'Biotechnology', code: 'BIOTECH', color: '#6EC6FF' },
+    { name: 'Analytical Chemistry', code: 'AN CHEM', color: '#6EC6FF' },
+    { name: 'Bioinformatics', code: 'BINF', color: '#7DB9F5' },
     { name: 'Research Project', code: 'PROJECT', color: '#E8B1FF' }
   ];
 
@@ -219,12 +223,22 @@
     return true;
   }
 
-  function deleteSession(list, courseId, sessionId) {
+  // Deleting a session also deletes the Calendar event linked to it
+  // (via session.eventId). A session's calendar event is that session's
+  // own copy — unlike a whole course, where events are shared history
+  // and deliberately survive (see deleteCourse) — so leaving it behind
+  // would orphan it on the Calendar with no session to explain it.
+  // `st` (Labora.state) is optional: without it only the session goes.
+  function deleteSession(list, courseId, sessionId, st) {
     var c = findCourse(list, courseId);
     if (!c) return false;
-    var before = c.sessions.length;
+    var doomed = null;
+    c.sessions.forEach(function (s) { if (s.id === sessionId) doomed = s; });
+    if (!doomed) return false;
     c.sessions = c.sessions.filter(function (s) { return s.id !== sessionId; });
-    if (c.sessions.length === before) return false;
+    if (st && Array.isArray(st.events) && doomed.eventId) {
+      st.events = st.events.filter(function (e) { return e.id !== doomed.eventId; });
+    }
     renumberWeeks(c);
     c.updatedAt = new Date().toISOString();
     return true;
@@ -455,7 +469,14 @@
   function manualName(id) {
     var d = null;
     manualDocs().forEach(function (x) { if (x.id === id) d = x; });
-    return d ? d.name : id;
+    if (!d) return id;
+    // Duplicate names (e.g. two "Pasted manual" documents) get a
+    // distinguishing date/size in dropdowns and lists — see
+    // LaboraManuals.docLabel. A unique name is shown unchanged.
+    if (window.LaboraManuals && typeof window.LaboraManuals.docLabel === 'function') {
+      try { return window.LaboraManuals.docLabel(d, manualDocs()); } catch (e) { return d.name; }
+    }
+    return d.name;
   }
   function courseOptionsHtml(selectedIdValue) {
     var opts = '<option value="">— No course —</option>';
@@ -659,8 +680,22 @@
     } else if (s.labId || s.labTitle) {
       html += '<p class="muted">Open the lab in Manual-to-Lab to see its instruments, quizzes and concepts here.</p>';
     }
-    html += '<div class="row">' +
-      (s.labId ? '<button type="button" class="btn primary" data-course-workflow="' + esc(s.labId) + '" data-lab-title="' + esc(s.labTitle || s.title) + '" data-manual-id="' + esc(s.manualId || '') + '">Open pre/post-lab workflow →</button> ' : '') +
+    // The workflow button must never be dead or missing: a session with
+    // no generated lab yet still gets a working button that says what is
+    // still needed. With a manual linked, the button goes to
+    // Manual-to-Lab to generate the lab; without even a manual, it opens
+    // the workflow page (where the lab picker lists every generated lab).
+    var openBtn;
+    if (s.labId) {
+      openBtn = '<button type="button" class="btn primary" data-course-workflow="' + esc(s.labId) + '" data-lab-title="' + esc(s.labTitle || s.title) + '" data-manual-id="' + esc(s.manualId || '') + '">Open pre/post-lab workflow →</button> ';
+    } else if (s.manualId) {
+      html += '<p class="muted">A manual is linked, but no lab has been generated from it yet — generate the lab to unlock this session’s pre/post-lab workflow.</p>';
+      openBtn = '<button type="button" class="btn primary" data-goto-manuals>Generate a lab from the linked manual →</button> ';
+    } else {
+      html += '<p class="muted">No lab generated for this session yet — generate one from its manual in Manual-to-Lab first, then the workflow unlocks here.</p>';
+      openBtn = '<button type="button" class="btn primary" data-goto-workflow>Open pre/post-lab workflow →</button> ';
+    }
+    html += '<div class="row">' + openBtn +
       '<button type="button" class="btn" data-goto-manuals>Open Manual-to-Lab →</button></div></div>';
     return html;
   }
@@ -952,9 +987,17 @@
     });
     $all('[data-delete-session]', host).forEach(function (b) {
       b.addEventListener('click', function () {
-        if (deleteSession(courses, c.id, b.getAttribute('data-delete-session'))) {
-          if (editingSessionId === b.getAttribute('data-delete-session')) editingSessionId = null;
-          persist(); renderInto(host); toast('Session deleted.');
+        var sessId = b.getAttribute('data-delete-session');
+        var sess = null;
+        c.sessions.forEach(function (x) { if (x.id === sessId) sess = x; });
+        var hadEvent = !!(sess && sess.eventId);
+        if (deleteSession(courses, c.id, sessId, state())) {
+          if (editingSessionId === sessId) editingSessionId = null;
+          persist();
+          if (L && L.save) L.save();
+          if (window.LaboraWork && window.LaboraWork.render) window.LaboraWork.render();
+          renderInto(host);
+          toast(hadEvent ? 'Session and its Calendar event deleted.' : 'Session deleted.');
         }
       });
     });
@@ -997,6 +1040,9 @@
     });
     $all('[data-goto-manuals]', host).forEach(function (b) {
       b.addEventListener('click', function () { if (L) L.show('manuals'); });
+    });
+    $all('[data-goto-workflow]', host).forEach(function (b) {
+      b.addEventListener('click', function () { if (L) L.show('workflow'); });
     });
     $all('[data-goto-calendar]', host).forEach(function (b) {
       b.addEventListener('click', function () { if (L) L.show('work', 'calendar'); });
