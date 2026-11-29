@@ -274,11 +274,11 @@ test('UI: session-linked manual appears in the course Manuals list with its sour
   assert.doesNotMatch(text(window), /No manuals in this course yet/);
 });
 
-test('suggestions: eleven starting points across the bio majors, none forced', () => {
+test('suggestions: twelve starting points across the bio majors, none forced', () => {
   const window = makeWindow();
   const names = window.LaboraCourses.SUGGESTIONS.map((s) => s.name);
-  assert.equal(names.length, 11);
-  for (const want of ['Molecular & Cellular Biology', 'Organic Chemistry', 'Molecular Biology and Genetics', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Biotechnology', 'Analytical Chemistry', 'Bioinformatics', 'Research Project']) {
+  assert.equal(names.length, 12);
+  for (const want of ['Molecular & Cellular Biology', 'Organic Chemistry', 'Molecular Biology and Genetics', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Biotechnology', 'Analytical Chemistry', 'Bioinformatics', 'Pharmaceutical Sciences', 'Research Project']) {
     assert.ok(names.indexOf(want) !== -1, 'missing suggestion: ' + want);
   }
   // Suggestions do not create courses by themselves.

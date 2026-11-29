@@ -25,7 +25,7 @@
   'use strict';
 
   var INSTRUMENTS = [
-    // ---- Virtual Lab instruments (instruments.js, 12) ----
+    // ---- Virtual Lab instruments (instruments.js, 14) ----
     {
       id: 'microscope', name: 'Microscope', discipline: 'cell biology',
       modelType: 'fully-interactive', section: 'lab',
@@ -109,6 +109,13 @@
       supportedOperations: ['heat a defined ethanol/water mixture', 'read the still-head temperature', 'collect fractions by temperature band', 'read each fraction\u2019s ethanol/water composition from the defined model'],
       description: 'Simplified educational distillation of a defined 50/50 ethanol/water mixture, by temperature band.',
       assumptions: 'Simplified model, not a real still: 100 mL of a 50 mL ethanol + 50 mL water mixture; ethanol boils at 78.4 °C, water at 100 °C. Fraction compositions are defined model values (78.4–85 °C: 90% ethanol; 85–95 °C: 50% ethanol; 95–100 °C: 5% ethanol). The ethanol/water azeotrope (95.6% ethanol at 78.2 °C) is NOT modelled — this model never produces pure ethanol, and real simple distillation cannot exceed the azeotrope either.'
+    },
+    {
+      id: 'dissolution', name: 'Dissolution Tester', discipline: 'pharmaceutical sciences',
+      modelType: 'fully-interactive', section: 'lab',
+      supportedOperations: ['set the sampling time (0–60 min)', 'read % dissolved for two defined model formulations', 'read the % dissolved vs time curve', 'read the sampling-point table (5, 10, 15, 30, 45, 60 min)', 'compare immediate-release vs slower-release model curves'],
+      description: 'Paddle-apparatus dissolution: % dissolved over time for two defined model formulations, with a live curve and sampling table.',
+      assumptions: 'Educational first-order model, not a measurement of a real tablet: % dissolved = Qmax × (1 − e^(−k·t)). Formulation A (immediate-release): Qmax 100%, k 0.35/min. Formulation B (slower-release): Qmax 95%, k 0.08/min. Stated conditions: paddle 50 rpm, 900 mL phosphate buffer pH 6.8, 37 °C. No real-drug data is used anywhere.'
     },
     {
       id: 'dnaviewer', name: 'DNA Viewer', discipline: 'genetics',
@@ -250,6 +257,7 @@
     'refractometer': 'refractometer', 'brix meter': 'refractometer',
     'moisture analyser': 'moisture-analyser', 'moisture analyzer': 'moisture-analyser',
     'analytical balance': 'balance', 'balance': 'balance',
+    'dissolution': 'dissolution', 'dissolution tester': 'dissolution', 'dissolution apparatus': 'dissolution', 'paddle apparatus': 'dissolution',
     'dna viewer': 'dnaviewer', 'dna sequence': 'dnaviewer',
     'gram staining': 'gram-stain', 'gram stain': 'gram-stain',
     'vortex': 'vortex', 'vortex mixer': 'vortex',

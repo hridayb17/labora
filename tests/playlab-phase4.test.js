@@ -512,13 +512,13 @@ test('hints: auto-shown in Beginner mode, hidden in Experienced mode', () => {
 
 /* ================= Clean load from the real index.html ================= */
 
-test('clean load from the real index.html: 15 games, no banner, version bumped to 2.2.1', () => {
+test('clean load from the real index.html: 15 games, no banner, version bumped to 2.3.0', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /id="game-list"/, 'game list host exists');
   assert.match(html, /id="game-stage"/, 'game stage host exists');
-  assert.match(html, /playlab\.js\?v=2\.2\.1/, 'playlab script is tagged with the current version');
-  assert.match(html, /v2\.2\.1 — 2026-11-28/, 'footer shows v2.2.1');
-  assert.match(html, /2\.2\.1/, 'version tag 2.2.1 is present');
+  assert.match(html, /playlab\.js\?v=2\.3\.0/, 'playlab script is tagged with the current version');
+  assert.match(html, /v2\.3\.0 — 2026-11-29/, 'footer shows v2.3.0');
+  assert.match(html, /2\.3\.0/, 'version tag 2.3.0 is present');
   assert.match(html, /Lab AI — coming soon/, 'Lab AI stays coming soon');
 
   const dom = new JSDOM(html, { url: 'http://localhost:3000/', runScripts: 'dangerously' });

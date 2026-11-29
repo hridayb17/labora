@@ -6,7 +6,7 @@
 // calculations, quizzes and practical assessments — and organises them
 // into weekly sessions the user can revisit all semester.
 //
-// A course is user-created (name + optional code/colour). The seven
+// A course is user-created (name + optional code/colour). The twelve
 // suggestions below are just starting points: tapping one creates a
 // course with that name, nothing is forced and nothing is pre-filled
 // with activity.
@@ -44,6 +44,7 @@
     { name: 'Biotechnology', code: 'BIOTECH', color: '#6EC6FF' },
     { name: 'Analytical Chemistry', code: 'AN CHEM', color: '#6EC6FF' },
     { name: 'Bioinformatics', code: 'BINF', color: '#7DB9F5' },
+    { name: 'Pharmaceutical Sciences', code: 'PHARM', color: '#6EC6FF' },
     { name: 'Research Project', code: 'PROJECT', color: '#E8B1FF' }
   ];
 

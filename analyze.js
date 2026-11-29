@@ -1308,6 +1308,91 @@
           'Assumptions: independent random errors, each small compared with its value (linear propagation). Systematic errors (wrong ε, unblanked instrument) are not included — they shift the answer, they do not widen this ±.'],
         { value: c, sigma: dc });
     },
+    // ---- Pharmaceutical calculations (v2.3.0) ----
+    // Educational dose / formulation maths from defined numbers only.
+    // Nothing here is a patient dose recommendation: these are bench
+    // calculations for learning, to be checked against the course
+    // manual and the preparation's own label.
+    doseDilution: function (v) {
+      if (!(v.strength > 0)) return tkErr('Stock strength must be greater than 0 mg/mL.');
+      if (!(v.dose > 0)) return tkErr('Dose to prepare must be greater than 0 mg.');
+      if (!(v.finalVol > 0)) return tkErr('Final volume must be greater than 0 mL.');
+      var stockVol = v.dose / v.strength;
+      if (stockVol > v.finalVol) return tkErr('That dose needs ' + fmt(stockVol, 2) + ' mL of stock, but the final volume is only ' + v.finalVol + ' mL — use a more concentrated stock or a larger final volume.');
+      var diluent = v.finalVol - stockVol;
+      return tkOk('Pipette ' + fmt(stockVol, 2) + ' mL of stock (' + v.strength + ' mg/mL), then add diluent to ' + v.finalVol + ' mL',
+        ['Dose in the preparation = stock strength × stock volume, so stock volume = dose ÷ strength (C₁V₁ = C₂V₂, rearranged for a dose).',
+          'Stock volume = ' + v.dose + ' mg ÷ ' + v.strength + ' mg/mL = ' + fmt(stockVol, 2) + ' mL',
+          'Diluent to add = ' + v.finalVol + ' − ' + fmt(stockVol, 2) + ' = ' + fmt(diluent, 2) + ' mL.',
+          'Check: ' + fmt(stockVol, 2) + ' mL × ' + v.strength + ' mg/mL = ' + fmt(stockVol * v.strength, 1) + ' mg in ' + v.finalVol + ' mL, i.e. ' + fmt((stockVol * v.strength) / v.finalVol, 2) + ' mg/mL.',
+          'Same C₁V₁ = C₂V₂ maths as the Dilution calculator — this one starts from a prescribed dose instead of a target concentration. Educational calculation only, not a dosing recommendation.'],
+        { value: stockVol, diluentMl: diluent });
+    },
+    pharmPercent: function (v) {
+      // % w/v and % w/w only: the general Percentage Solutions
+      // calculator already covers % v/v too. Same function, same
+      // numbers — this entry just frames it for formulations, so the
+      // two can never disagree.
+      if (v.kind !== 'w/v' && v.kind !== 'w/w') return tkErr('Choose % w/v or % w/w — for % v/v use the Percentage Solutions calculator.');
+      return TK.percentSolution(v);
+    },
+    formulationMolarity: function (v) {
+      if (!(v.massMg > 0)) return tkErr('Mass weighed out must be greater than 0 mg.');
+      if (!(v.mw > 0)) return tkErr('Molar mass must be greater than 0 g/mol.');
+      if (!(v.volMl > 0)) return tkErr('Final volume must be greater than 0 mL.');
+      var moles = (v.massMg / 1000) / v.mw;
+      var volL = v.volMl / 1000;
+      var m = moles / volL;
+      return tkOk('Molarity ≈ ' + fmt(m * 1000, 2) + ' mM (' + m.toExponential(2) + ' M)',
+        ['Moles = mass ÷ molar mass = ' + v.massMg + ' mg ÷ 1000 ÷ ' + v.mw + ' g/mol = ' + moles.toExponential(3) + ' mol',
+          'Volume = ' + v.volMl + ' mL ÷ 1000 = ' + fmt(volL, 3) + ' L',
+          'Molarity = moles ÷ volume = ' + moles.toExponential(3) + ' ÷ ' + fmt(volL, 3) + ' = ' + m.toExponential(3) + ' M = ' + fmt(m * 1000, 2) + ' mM',
+          'Use the molar mass of the exact form weighed (salt vs free base differ) — the Molecular Weight calculator can work it out from the formula.'],
+        { value: m });
+    },
+    dissolutionPct: function (v) {
+      if (!(v.labelMg > 0)) return tkErr('Label claim must be greater than 0 mg.');
+      if (!(v.dissolvedMg >= 0)) return tkErr('Amount dissolved must be 0 or more mg.');
+      var pct = (v.dissolvedMg / v.labelMg) * 100;
+      if (pct > 100) return tkErr('That is over 100% of the label claim (' + fmt(pct, 1) + '%) — the dissolved amount cannot exceed what the tablet contains. Check the assay and the label claim.');
+      return tkOk('% released ≈ ' + fmt(pct, 1) + '% of the label claim',
+        ['% released = (amount dissolved ÷ label claim) × 100 = (' + v.dissolvedMg + ' ÷ ' + v.labelMg + ') × 100 = ' + fmt(pct, 1) + '%',
+          'The amount dissolved comes from assaying a dissolution sample (e.g. by UV absorbance against a standard curve) — it is a measurement, not a property of the label.',
+          'Compare with the Dissolution Tester: its model curves show % dissolved over time for two defined formulations.'],
+        { value: pct });
+    },
+    doseVolume: function (v) {
+      var mode = v.mode || 'dose-to-vol';
+      if (!(v.strength > 0)) return tkErr('Strength must be greater than 0 mg/mL.');
+      if (mode === 'dose-to-vol') {
+        if (!(v.dose > 0)) return tkErr('Dose must be greater than 0 mg.');
+        var vol = v.dose / v.strength;
+        return tkOk('Volume to measure ≈ ' + fmt(vol, 2) + ' mL',
+          ['Volume = dose ÷ strength = ' + v.dose + ' mg ÷ ' + v.strength + ' mg/mL = ' + fmt(vol, 2) + ' mL',
+            'Check: ' + fmt(vol, 2) + ' mL × ' + v.strength + ' mg/mL = ' + fmt(vol * v.strength, 1) + ' mg.',
+            'Measure with a syringe or pipette sized for this volume — a 10 mL measure for a 0.2 mL dose is the wrong tool. Educational calculation only, not a dosing recommendation.'],
+          { value: vol });
+      }
+      if (!(v.vol > 0)) return tkErr('Volume must be greater than 0 mL.');
+      var dose = v.strength * v.vol;
+      return tkOk('Dose in that volume ≈ ' + fmt(dose, 1) + ' mg',
+        ['Dose = strength × volume = ' + v.strength + ' mg/mL × ' + v.vol + ' mL = ' + fmt(dose, 1) + ' mg',
+          'Check: ' + fmt(dose, 1) + ' mg ÷ ' + v.strength + ' mg/mL = ' + fmt(v.vol, 2) + ' mL.',
+          'Educational calculation only, not a dosing recommendation.'],
+        { value: dose });
+    },
+    batchQty: function (v) {
+      if (!(v.doses >= 1) || Math.floor(v.doses) !== v.doses) return tkErr('Number of doses must be a whole number of 1 or more.');
+      if (!(v.doseMg > 0)) return tkErr('Amount per dose must be greater than 0 mg.');
+      if (!(v.overage >= 0) || v.overage > 100) return tkErr('Overage allowance must be between 0% and 100%.');
+      var base = v.doses * v.doseMg;
+      var total = base * (1 + v.overage / 100);
+      return tkOk('Prepare ' + fmt(total, 0) + ' mg (' + fmt(total / 1000, 2) + ' g) in total',
+        ['Base quantity = doses × amount per dose = ' + v.doses + ' × ' + v.doseMg + ' mg = ' + fmt(base, 0) + ' mg',
+          'With ' + v.overage + '% overage: ' + fmt(base, 0) + ' × (1 + ' + v.overage + ' ÷ 100) = ' + fmt(total, 0) + ' mg = ' + fmt(total / 1000, 2) + ' g',
+          'Overage covers losses in transfer and filling — it is a manufacturing allowance in this exercise, not extra doses to give. Educational calculation only.'],
+        { value: total });
+    },
     magnification: function (v) {
       var obj = parseFloat(v.objective);
       var eye = v.eyepiece;
@@ -1366,6 +1451,63 @@
           working: ['V₁ = C₂V₂ ÷ C₁ = (' + v.c2 + ' × ' + v.v2 + ') ÷ ' + v.c1 + ' = ' + fmt(v1, 2) + ' mL',
             'Add ' + fmt(v.v2 - v1, 2) + ' mL of diluent (' + v.v2 + ' − ' + fmt(v1, 2) + ').'] };
       }
+    },
+    {
+      id: 'dose-prep', title: 'Dose preparation — C₁V₁ = C₂V₂ for a dose', hint: 'Stock volume to pipette for a prescribed dose, then dilute to volume',
+      inputs: [
+        { id: 'strength', label: 'Stock strength (mg/mL)', value: '50' },
+        { id: 'dose', label: 'Dose to prepare (mg)', value: '250' },
+        { id: 'finalVol', label: 'Final volume to make (mL)', value: '10' }
+      ],
+      calc: function (v) { return TK.doseDilution(v); }
+    },
+    {
+      id: 'pharm-percent', title: 'Pharmaceutical % solutions — % w/v, % w/w', hint: 'Same maths as Percentage Solutions, framed for formulations',
+      inputs: [
+        { id: 'kind', label: 'Type', options: [{ v: 'w/v', t: '% w/v — g solute per 100 mL solution' }, { v: 'w/w', t: '% w/w — g solute per 100 g solution' }], value: 'w/v' },
+        { id: 'task', label: 'What to work out', options: [{ v: 'percent', t: 'Percentage from amounts' }, { v: 'makeup', t: 'Solute needed to make up a solution' }], value: 'makeup' },
+        { id: 'solute', label: 'Solute amount (g)', value: '0.9', optional: true },
+        { id: 'total', label: 'Total amount (mL of solution, or g for % w/w)', value: '100', optional: true },
+        { id: 'pct', label: 'Target percentage (%) — for “solute needed”', value: '0.9', optional: true },
+        { id: 'target', label: 'Total to make (mL, or g for % w/w) — for “solute needed”', value: '500', optional: true }
+      ],
+      calc: function (v) { return TK.pharmPercent(v); }
+    },
+    {
+      id: 'form-molarity', title: 'Molarity of a formulation', hint: 'From weighed mass, molar mass and final volume',
+      inputs: [
+        { id: 'massMg', label: 'Mass weighed out (mg)', value: '58.44' },
+        { id: 'mw', label: 'Molar mass (g/mol)', value: '58.44' },
+        { id: 'volMl', label: 'Final volume (mL)', value: '100' }
+      ],
+      calc: function (v) { return TK.formulationMolarity(v); }
+    },
+    {
+      id: 'dissolution-pct', title: 'Dissolution — % released', hint: '% of the label claim dissolved in the sample',
+      inputs: [
+        { id: 'dissolvedMg', label: 'Amount dissolved (mg)', value: '85' },
+        { id: 'labelMg', label: 'Label claim per tablet (mg)', value: '100' }
+      ],
+      calc: function (v) { return TK.dissolutionPct(v); }
+    },
+    {
+      id: 'dose-volume', title: 'Dose ↔ volume', hint: 'Volume for a dose, or dose in a volume, at a stated strength',
+      inputs: [
+        { id: 'mode', label: 'What to work out', options: [{ v: 'dose-to-vol', t: 'Volume to measure for a dose' }, { v: 'vol-to-dose', t: 'Dose contained in a volume' }], value: 'dose-to-vol' },
+        { id: 'strength', label: 'Strength (mg/mL)', value: '50' },
+        { id: 'dose', label: 'Dose (mg) — for “volume for a dose”', value: '250', optional: true },
+        { id: 'vol', label: 'Volume (mL) — for “dose in a volume”', value: '5', optional: true }
+      ],
+      calc: function (v) { return TK.doseVolume(v); }
+    },
+    {
+      id: 'batch-qty', title: 'Quantity to prepare for a batch', hint: 'Doses × dose per unit, plus an overage allowance',
+      inputs: [
+        { id: 'doses', label: 'Number of doses (units) to prepare', value: '100' },
+        { id: 'doseMg', label: 'Amount per dose (mg)', value: '250' },
+        { id: 'overage', label: 'Overage allowance (%)', value: '5' }
+      ],
+      calc: function (v) { return TK.batchQty(v); }
     },
     {
       id: 'a260', title: 'DNA purity & concentration (A₂₆₀)', hint: 'A₂₆₀ × 50 × dilution = ng/µL for dsDNA',
@@ -1718,12 +1860,15 @@
     // mode): Primer Tm, Serial dilution, RCF, Beer–Lambert, both
     // enzyme-kinetics calculators, Sequence Statistics, Descriptive
     // Statistics, Linear Regression, Quick Graph, Uncertainty,
-    // Magnification and the Standard Curve link. Everything else —
+    // Magnification, the Standard Curve link, and the three
+    // formulation calculators (Pharmaceutical % Solutions, Molarity
+    // of a Formulation, Quantity to Prepare). Everything else —
     // Molarity, Dilution, DNA purity, ΔΔCt, Stoichiometry, Percent
     // yield, Molecular Weight, Percentage Solutions, Unit Conversion,
-    // pH, GC Content and Reverse Complement — stays visible for
-    // everyone.
-    var ADVANCED = ['tm', 'serial', 'rcf', 'beer', 'enzyme-mm', 'enzyme-lb', 'seqstats', 'descstats', 'linreg', 'graph', 'uncertainty', 'magnification', 'stdcurve'];
+    // pH, GC Content, Reverse Complement, and the three everyday
+    // pharmaceutical calculators (Dose Preparation, Dissolution %
+    // Released, Dose ↔ Volume) — stays visible for everyone.
+    var ADVANCED = ['tm', 'serial', 'rcf', 'beer', 'enzyme-mm', 'enzyme-lb', 'seqstats', 'descstats', 'linreg', 'graph', 'uncertainty', 'magnification', 'stdcurve', 'pharm-percent', 'form-molarity', 'batch-qty'];
     TOOLKIT.forEach(function (tool) {
       var card = document.createElement('div');
       card.id = 'tk-card-' + tool.id; // deep-link target (Lab Concepts, workflow recommendations)
@@ -1821,7 +1966,7 @@
   }
 
   /* ============================================================
-   * 4. MOLECULAR VIEW 2.0 — 17 animated diagrams, 5 switchable views
+   * 4. MOLECULAR VIEW 2.0 — 18 animated diagrams, 5 switchable views
    * Views: Physical lab / Instrument / Cellular / Molecular / Data.
    * Every animation is an EDUCATIONAL SCHEMATIC — a labelled diagram
    * for learning, never presented as an experimentally determined
@@ -1844,6 +1989,18 @@
   }
   function molGelDistance(bp) { return Math.max(0, 95 - 38 * Math.log10(bp / 100)); }
   function molMMRate(vmax, km, s) { return vmax * s / (km + s); }
+  // Hill dose–response: response = Emax × [L]^n ÷ (EC50^n + [L]^n).
+  // Defined educational model (see MOL_HILL): agonist alone EC50 10 nM,
+  // Emax 100%, Hill coefficient n = 1. A competitive antagonist at
+  // 30 nM with Ki 10 nM shifts EC50 by (1 + [I]/Ki) = 4×, to 40 nM;
+  // a non-competitive antagonist lowers Emax to 50% without moving EC50.
+  function molHillResponse(dose, ec50, emax, n) {
+    if (!(dose >= 0) || !(ec50 > 0) || !(emax >= 0)) return 0;
+    var d = Math.pow(dose, n), e = Math.pow(ec50, n);
+    return emax * d / (e + d);
+  }
+  var MOL_HILL = { ec50: 10, emax: 100, n: 1, antagNm: 30, kiNm: 10, noncompEmax: 50 };
+  function molHillDose(t) { return Math.pow(10, -1 + 4 * t); } // 0.1 → 1000 nM across the animation
   function molDnaAnchors(a260) {
     return [[230, a260 / 2.0], [260, a260], [280, a260 / 1.8], [595, 0], [700, 0]];
   }
@@ -2116,6 +2273,30 @@
         return '<p><strong>Model:</strong> Michaelis–Menten, v = Vmax·[S] ÷ (Km + [S]) — the Enzyme Kinetics values. ' +
           'Vmax = ' + e.vmax + ' µM/min · Km = ' + fmt(e.km, 1) + ' mM · [S] = ' + fmt(e.s, 1) + ' mM · ' +
           'rate v = <strong>' + fmt(rate, 2) + ' µM/min</strong> (' + fmt(rate / e.vmax * 100, 0) + '% of Vmax).</p>';
+      }
+    },
+    {
+      id: 'receptor', title: 'Drug–receptor interaction', icon: '🎯', view: 'molecular', data: true,
+      text: 'A drug (ligand) binds a receptor the way a substrate binds an enzyme — by shape and chemistry — and the response grows with the fraction of receptors occupied. The dose–response curve is a Hill curve: response = Emax × [L] ÷ (EC50 + [L]) for a Hill coefficient of 1. EC50 is the dose giving half the maximum response; Emax is the ceiling. This is an educational schematic with defined model numbers, not data from a real drug.',
+      steps: [
+        { t0: 0, t1: 0.25, title: 'Ligand approaches the receptor', body: 'Ligand molecules diffuse to the cell surface, where the receptor sits in the membrane. Only a ligand with the right shape and chemistry fits the binding site — the same lock-and-key idea as enzyme–substrate binding.' },
+        { t0: 0.25, t1: 0.5, title: 'Binding — occupancy rises with dose', body: 'Occupancy = [L] ÷ (Kd + [L]). At [L] = Kd half the receptors are occupied; at ten times Kd, about 91% are. Binding is reversible: ligands bind and fall off, and the occupied fraction at any moment depends only on the concentration around the receptor.' },
+        { t0: 0.5, t1: 0.75, title: 'Response follows occupancy', body: 'The response follows the Hill curve. With EC50 = 10 nM and Emax = 100%, a 10 nM dose gives 50% of the maximum response, 30 nM gives 75%, and 90 nM gives 90%. Doubling the dose does not double the response — the curve flattens as receptors fill up.' },
+        { t0: 0.75, t1: 1, title: 'Two kinds of antagonism', body: 'A competitive antagonist (30 nM, Ki = 10 nM) competes for the same site and shifts the curve right: EC50 moves 10 → 40 nM, but a high enough agonist dose still reaches 100%. A non-competitive antagonist lowers the ceiling instead: Emax falls to 50% and no agonist dose can overcome it. The two look different on the curve — a shift versus a squash.' }
+      ],
+      links: [{ kind: 'instrument', id: 'dissolution', label: 'Run the Dissolution Tester →' }, { kind: 'toolkit', id: 'dose-volume', label: 'Open the Dose ↔ volume calculator →' }],
+      readout: function (S, t) {
+        var d = molHillDose(t);
+        var ag = molHillResponse(d, MOL_HILL.ec50, MOL_HILL.emax, MOL_HILL.n);
+        var comp = molHillResponse(d, MOL_HILL.ec50 * (1 + MOL_HILL.antagNm / MOL_HILL.kiNm), MOL_HILL.emax, MOL_HILL.n);
+        var nonc = molHillResponse(d, MOL_HILL.ec50, MOL_HILL.noncompEmax, MOL_HILL.n);
+        return '<p><strong>Defined Hill model:</strong> EC50 = 10 nM · Emax = 100% · Hill coefficient n = 1. ' +
+          'Dose now: <strong>' + fmt(d, 1) + ' nM</strong></p>' +
+          '<table><tr><th>Curve</th><th>Response now</th><th>What changes</th></tr>' +
+          '<tr><td>Agonist alone</td><td><strong>' + fmt(ag, 1) + '%</strong></td><td>—</td></tr>' +
+          '<tr><td>+ competitive antagonist (30 nM, Ki 10 nM)</td><td><strong>' + fmt(comp, 1) + '%</strong></td><td>EC50 shifts 10 → 40 nM; Emax still 100%</td></tr>' +
+          '<tr><td>+ non-competitive antagonist</td><td><strong>' + fmt(nonc, 1) + '%</strong></td><td>Emax falls to 50%; EC50 stays 10 nM</td></tr></table>' +
+          '<p class="muted">Educational schematic with defined numbers — not measurements from a real drug or receptor.</p>';
       }
     },
     {
@@ -2766,6 +2947,59 @@
       cvText(ctx, 14, 250, 'Rate v = ' + rate.toFixed(2) + ' µM/min — ' + Math.round(rate / e.vmax * 100) + '% of Vmax (' + e.vmax + ' µM/min, Km ' + e.km.toFixed(1) + ' mM, [S] ' + e.s.toFixed(1) + ' mM).', '#F5F7FA', 13);
       cvText(ctx, 14, 288, 'The enzyme is unchanged — ready for the next substrate.', '#94A3B8', 12);
     },
+    receptor: function (ctx, t, S, W, H) {
+      var d = molHillDose(t);
+      var occ = d / (10 + d);
+      var bound = Math.round(occ * 6);
+      cvText(ctx, 14, 22, 'Drug–receptor interaction — binding (left) and dose–response (right)', '#F5F7FA', 14);
+      // Membrane + receptor (left half): a Y-shaped binding pocket.
+      cvBox(ctx, 20, 150, 240, 16, '#A28AFF', '#30434C');
+      cvText(ctx, 24, 144, 'cell membrane', '#94A3B8', 11);
+      cvLine(ctx, 140, 166, 110, 96, '#46E8B1', 5);
+      cvLine(ctx, 140, 166, 170, 96, '#46E8B1', 5);
+      cvLine(ctx, 140, 166, 140, 96, '#46E8B1', 3);
+      cvText(ctx, 100, 210, 'receptor', '#F5F7FA', 12);
+      // Ligands: bound ones (gold) cluster at the pocket, free ones
+      // (violet) float above — counts from the defined occupancy.
+      var i;
+      for (i = 0; i < 6; i++) {
+        if (i < bound) cvDot(ctx, 122 + i * 7, 100, 6, '#F3B96B');
+        else cvDot(ctx, 48 + i * 34, 58 + (i % 2) * 22, 6, '#A28AFF');
+      }
+      cvText(ctx, 24, 250, 'Occupancy ≈ ' + Math.round(occ * 100) + '% at ' + d.toFixed(1) + ' nM', '#F5F7FA', 12);
+      cvText(ctx, 24, 270, 'gold = bound ligand · violet = free ligand (schematic counts)', '#94A3B8', 11);
+      // Dose–response curves (right half): log dose −1..3 → x 300..540,
+      // response 0..100% → y 230..60.
+      function cx(logD) { return 300 + (logD + 1) / 4 * 240; }
+      function cy(resp) { return 230 - resp / 100 * 170; }
+      cvText(ctx, 300, 42, 'Dose–response (log scale)', '#F5F7FA', 12);
+      cvLine(ctx, 300, 230, 540, 230, '#94A3B8', 1);
+      cvLine(ctx, 300, 60, 300, 230, '#94A3B8', 1);
+      cvText(ctx, 300, 248, '0.1 nM', '#94A3B8', 10);
+      cvText(ctx, 520, 248, '1000 nM', '#94A3B8', 10);
+      cvText(ctx, 300, 54, '100%', '#94A3B8', 10);
+      var curves = [
+        { fn: function (dd) { return molHillResponse(dd, 10, 100, 1); }, color: '#46E8B1' },
+        { fn: function (dd) { return molHillResponse(dd, 40, 100, 1); }, color: '#F3B96B' },
+        { fn: function (dd) { return molHillResponse(dd, 10, 50, 1); }, color: '#A28AFF' }
+      ];
+      curves.forEach(function (c) {
+        ctx.strokeStyle = c.color; ctx.lineWidth = 2; ctx.beginPath();
+        for (var k = 0; k <= 40; k++) {
+          var logD = -1 + 4 * k / 40, dd = Math.pow(10, logD);
+          var px = cx(logD), py = cy(c.fn(dd));
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      });
+      // Marker at the current dose.
+      var mx = cx(Math.log10(d));
+      cvLine(ctx, mx, 60, mx, 230, '#F5F7FA', 1);
+      cvDot(ctx, mx, cy(molHillResponse(d, 10, 100, 1)), 5, '#46E8B1');
+      cvDot(ctx, mx, cy(molHillResponse(d, 40, 100, 1)), 5, '#F3B96B');
+      cvDot(ctx, mx, cy(molHillResponse(d, 10, 50, 1)), 5, '#A28AFF');
+      cvText(ctx, 300, 288, 'mint = agonist · gold = + competitive antagonist · violet = + non-competitive', '#94A3B8', 11);
+    },
     folding: function (ctx, t, S, W, H) {
       cvText(ctx, 14, 22, 'Protein folding — chain → helices → folded protein', '#F5F7FA', 14);
       // Beads along a path that tightens from a line into a coil as t grows.
@@ -2976,6 +3210,10 @@
     // Scientific Toolkit pure maths (Phase 3 part 5) — exposed for
     // tests and for other modules that need a calculation.
     toolkit: TK,
+    // Hill dose–response model (defined numbers — see molHillResponse).
+    hillResponse: molHillResponse,
+    hillDose: molHillDose,
+    hillModel: MOL_HILL,
     molIds: function () { return MOL.map(function (m) { return m.id; }); },
     molViews: function () { return MOL_VIEWS.map(function (v) { return v.id; }); }
   };

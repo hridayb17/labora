@@ -1,4 +1,4 @@
-// Labora Virtual Lab — 13 simulated instruments (client-side only, no Lab AI).
+// Labora Virtual Lab — 14 simulated instruments (client-side only, no Lab AI).
 // Every output is computed live from a real model, stated in the panel.
 // No invented numbers: each panel names its model and its assumptions.
 // Step 2 (v1.4.1+): Microscope, Micropipette, Titration, Gel Electrophoresis
@@ -219,7 +219,31 @@
       { id: 'ibuprofen', name: 'Ibuprofen', rf: 0.75, polarity: 'least polar of the four' }
     ],
     chromRf: function (spotCm, frontCm) { return frontCm > 0 ? spotCm / frontCm : null; },
-    chromSpotDistance: function (rf, frontCm) { return rf * frontCm; }
+    chromSpotDistance: function (rf, frontCm) { return rf * frontCm; },
+    // ---- Dissolution (defined educational model) ----
+    // Paddle apparatus, USP-style conditions stated, not measured:
+    // 900 mL phosphate buffer pH 6.8, 37 ± 0.5 °C, paddle 50 rpm,
+    // sampling at 5, 10, 15, 30, 45 and 60 min. First-order model:
+    // % dissolved = Qmax × (1 − e^(−k·t)). Two defined formulations:
+    // A (immediate-release): Qmax 100%, k 0.35/min; B (slower-release):
+    // Qmax 95%, k 0.08/min. These are model parameters for teaching,
+    // not measurements of any real tablet.
+    DISSOL_MEDIUM: '900 mL phosphate buffer pH 6.8',
+    DISSOL_TEMP_C: 37, DISSOL_PADDLE_RPM: 50,
+    DISSOL_SAMPLE_TIMES_MIN: [5, 10, 15, 30, 45, 60],
+    DISSOL_FORMULATIONS: [
+      { id: 'immediate', name: 'Formulation A — immediate-release (model)', qmax: 100, k: 0.35 },
+      { id: 'slower', name: 'Formulation B — slower-release (model)', qmax: 95, k: 0.08 }
+    ],
+    dissolPctAt: function (tMin, form) {
+      if (!form || !(tMin >= 0)) return null;
+      return form.qmax * (1 - Math.exp(-form.k * tMin));
+    },
+    dissolTable: function (form) {
+      return Models.DISSOL_SAMPLE_TIMES_MIN.map(function (t) {
+        return { tMin: t, pct: Models.dissolPctAt(t, form) };
+      });
+    }
   };
 
   var INSTRUMENTS = [
@@ -235,7 +259,8 @@
     { id: "phmeter", icon: "📟", title: "pH Meter", desc: "Two-point buffer calibration (slope & offset shown) and sample measurement." },
     { id: "balance", icon: "⚖️", title: "Analytical Balance", desc: "Tare, weigh to 0.1 mg and weigh by difference." },
     { id: "distillation", icon: "🌡️", title: "Distillation Apparatus", desc: "Simplified ethanol/water distillation by temperature band." },
-    { id: "dnaviewer", icon: "🧬", title: "DNA Viewer", desc: "Sequence, GC%, complement, reverse complement." }
+    { id: "dnaviewer", icon: "🧬", title: "DNA Viewer", desc: "Sequence, GC%, complement, reverse complement." },
+    { id: "dissolution", icon: "💊", title: "Dissolution Tester", desc: "Paddle apparatus — % dissolved over time for two defined model formulations." }
   ];
 
   // ---- Equipment library: search, category filters, recently used ----
@@ -250,6 +275,7 @@
     titration: 'Analytical Chemistry', gel: 'Molecular Biology', chrom: 'Organic Chemistry',
     enzyme: 'Biochemistry', centrifuge: 'Molecular Biology', pcr: 'Molecular Biology',
     phmeter: 'Analytical Chemistry', balance: 'Analytical Chemistry', distillation: 'Organic Chemistry', dnaviewer: 'Genetics',
+    dissolution: 'Pharmaceutical Sciences',
     'gram-stain': 'Microbiology', vortex: 'Molecular Biology', 'water-bath': 'Molecular Biology',
     hplc: 'Analytical Chemistry', 'mass-spec': 'Analytical Chemistry', 'flow-cytometer': 'Cell Biology',
     autoclave: 'Microbiology', 'incubator-shaker': 'Microbiology', 'minus80-freezer': 'Molecular Biology',
@@ -257,10 +283,27 @@
     'do-meter': 'Environmental Science', 'turbidity-meter': 'Environmental Science',
     refractometer: 'Food Science', 'moisture-analyser': 'Food Science'
   };
-  var LIB_CATS = ['All', 'Molecular Biology', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics', 'Environmental Science', 'Food Science'];
+  // Instruments whose primary category is elsewhere but which a
+  // pharmaceutical sciences student uses every day (titration,
+  // chromatography, spectrophotometry). They stay in their primary
+  // category and are ALSO shown under Pharmaceutical Sciences, so
+  // the department filter surfaces the real bench, not a copy.
+  var PHARM_ALSO = ['titration', 'chrom', 'spectro'];
+  function insInCategory(id, cat) {
+    if (cat === 'All') return true;
+    if ((INS_CATEGORY[id] || '') === cat) return true;
+    if (cat === 'Pharmaceutical Sciences' && PHARM_ALSO.indexOf(id) !== -1) return true;
+    return false;
+  }
+  function insCategoryCount(cat) {
+    return (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS : []).filter(function (rec) {
+      return insInCategory(rec.id, cat);
+    }).length;
+  }
+  var LIB_CATS = ['All', 'Molecular Biology', 'Microbiology', 'Biochemistry', 'Cell Biology', 'Genetics', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics', 'Environmental Science', 'Food Science', 'Pharmaceutical Sciences'];
   var DEEPENED = { microscope: 1, pipette: 1, spectro: 1, titration: 1, gel: 1, phmeter: 1, balance: 1, chrom: 1, distillation: 1 };
   var LIB_STATE = { q: '', cat: 'All' };
-  var CONCEPT_FOR_INS = { microscope: 'microscopy', pipette: 'pipetting', spectro: 'spectro', titration: 'titration', gel: 'gel', chrom: 'chromatography', enzyme: 'enzyme', centrifuge: 'rcf', pcr: 'pcr', phmeter: 'titration', balance: 'measurement', distillation: 'distillation', dnaviewer: 'basepairing' };
+  var CONCEPT_FOR_INS = { microscope: 'microscopy', pipette: 'pipetting', spectro: 'spectro', titration: 'titration', gel: 'gel', chrom: 'chromatography', enzyme: 'enzyme', centrifuge: 'rcf', pcr: 'pcr', phmeter: 'titration', balance: 'measurement', distillation: 'distillation', dnaviewer: 'basepairing', dissolution: 'dissolution' };
   // Distinctive line-art illustration per instrument (SVG/CSS only).
   function insArt(id) {
     var s = {
@@ -348,7 +391,7 @@
     grid.innerHTML = '';
     var q = LIB_STATE.q.trim().toLowerCase();
     var list = (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS : []).filter(function (rec) {
-      if (LIB_STATE.cat !== 'All' && (INS_CATEGORY[rec.id] || '') !== LIB_STATE.cat) return false;
+      if (!insInCategory(rec.id, LIB_STATE.cat)) return false;
       if (!q) return true;
       return (rec.name + ' ' + (rec.description || '') + ' ' + (rec.discipline || '')).toLowerCase().indexOf(q) !== -1;
     });
@@ -365,16 +408,11 @@
     var list = $('#instrument-list');
     if (!list) return;
     var recents = recentInstruments();
-    var counts = {};
-    (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS : []).forEach(function (rec) {
-      var c = INS_CATEGORY[rec.id] || 'Other';
-      counts[c] = (counts[c] || 0) + 1;
-    });
     list.innerHTML =
       '<div class="ins-search" role="search"><label for="ins-q">Search instruments <input type="search" id="ins-q" placeholder="e.g. titration, gel, NMR" value="' + esc(LIB_STATE.q) + '"></label></div>' +
       '<div class="ins-filters" role="group" aria-label="Filter by category">' +
       LIB_CATS.map(function (c) {
-        var n = c === 'All' ? (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS.length : 0) : (counts[c] || 0);
+        var n = c === 'All' ? (window.LaboraRegistry ? window.LaboraRegistry.INSTRUMENTS.length : 0) : insCategoryCount(c);
         return '<button type="button" class="btn btn-small ins-filter' + (LIB_STATE.cat === c ? ' primary' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + ' (' + n + ')</button>';
       }).join('') + '</div>' +
       (recents.length
@@ -1841,6 +1879,42 @@
     update();
   }
 
+// ---- Dissolution Tester (v2.3.0): % dissolved vs time, two defined
+// model formulations, sampling table. Pure SVG, no canvas: the curve
+// is drawn from Models.dissolPctAt, so the picture and the numbers
+// always agree.
+function dissolChartSVG(tNow) {
+  var W = 640, H = 300, ML = 48, MR = 16, MT = 16, MB = 40;
+  function X(t) { return ML + t / 60 * (W - ML - MR); }
+  function Y(p) { return H - MB - p / 100 * (H - MT - MB); }
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Dissolution curves: percent dissolved against time for two model formulations" style="background:#0B141A;border:1px solid #30434C;border-radius:10px">';
+  var i, t;
+  for (i = 0; i <= 6; i++) {
+    t = i * 10;
+    s += '<line x1="' + X(t) + '" y1="' + (H - MB) + '" x2="' + X(t) + '" y2="' + MT + '" stroke="#30434C" stroke-width="1"/>';
+    s += '<text x="' + X(t) + '" y="' + (H - MB + 18) + '" font-size="11" fill="#94A3B8" text-anchor="middle">' + t + '</text>';
+  }
+  for (i = 0; i <= 4; i++) {
+    var p = i * 25;
+    s += '<line x1="' + ML + '" y1="' + Y(p) + '" x2="' + (W - MR) + '" y2="' + Y(p) + '" stroke="#30434C" stroke-width="1"/>';
+    s += '<text x="' + (ML - 8) + '" y="' + (Y(p) + 4) + '" font-size="11" fill="#94A3B8" text-anchor="end">' + p + '%</text>';
+  }
+  s += '<text x="' + ((W + ML) / 2) + '" y="' + (H - 6) + '" font-size="12" fill="#F5F7FA" text-anchor="middle">Time (min)</text>';
+  s += '<text x="14" y="' + ((H - MB + MT) / 2) + '" font-size="12" fill="#F5F7FA" text-anchor="middle" transform="rotate(-90 14 ' + ((H - MB + MT) / 2) + ')">% dissolved</text>';
+  var forms = Models.DISSOL_FORMULATIONS;
+  var colors = ['#46E8B1', '#A28AFF'];
+  forms.forEach(function (f, fi) {
+    var pts = [];
+    for (var k = 0; k <= 60; k += 2) pts.push(X(k).toFixed(1) + ',' + Y(Models.dissolPctAt(k, f)).toFixed(1));
+    s += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + colors[fi] + '" stroke-width="2.5"><title>' + esc(f.name) + '</title></polyline>';
+    var now = Models.dissolPctAt(tNow, f);
+    s += '<circle cx="' + X(tNow).toFixed(1) + '" cy="' + Y(now).toFixed(1) + '" r="5" fill="' + colors[fi] + '" stroke="#0B141A" stroke-width="1"><title>' + esc(f.name) + ' at ' + tNow + ' min: ' + fmt(now, 1) + '%</title></circle>';
+  });
+  s += '<text x="' + (ML + 8) + '" y="' + (MT + 14) + '" font-size="12" fill="#46E8B1">— A immediate-release</text>';
+  s += '<text x="' + (ML + 8) + '" y="' + (MT + 32) + '" font-size="12" fill="#A28AFF">— B slower-release</text>';
+  return s + '</svg>';
+}
+
   var OPEN = {
     microscope: openMicroscope,
     pipette: openPipette,
@@ -1848,6 +1922,21 @@
     titration: openTitration,
     gel: openGel,
     chrom: openChrom,
+    dissolution: function () {
+      panel("💊 Dissolution Tester", "Paddle apparatus (educational model): a tablet in 900 mL phosphate buffer pH 6.8 at 37 °C, paddle 50 rpm. % dissolved follows a first-order model, % = Qmax × (1 − e^(−k·t)), for two defined formulations — A (immediate-release: Qmax 100%, k 0.35/min) and B (slower-release: Qmax 95%, k 0.08/min). These are model curves for teaching, not measurements of a real tablet.",
+        [{ key: "t", label: "Time", min: 0, max: 60, step: 5, value: 30, unit: "min" }],
+        [], function (v) {
+          var A = Models.DISSOL_FORMULATIONS[0], B = Models.DISSOL_FORMULATIONS[1];
+          var aNow = Models.dissolPctAt(v.t, A), bNow = Models.dissolPctAt(v.t, B);
+          var rows = Models.DISSOL_SAMPLE_TIMES_MIN.map(function (t) {
+            return '<tr><td>' + t + ' min</td><td>' + fmt(Models.dissolPctAt(t, A), 1) + '%</td><td>' + fmt(Models.dissolPctAt(t, B), 1) + '%</td></tr>';
+          }).join('');
+          return '<p>At <strong>' + v.t + ' min</strong>: Formulation A <strong>' + fmt(aNow, 1) + '%</strong> dissolved · Formulation B <strong>' + fmt(bNow, 1) + '%</strong> dissolved.</p>' +
+            dissolChartSVG(v.t) +
+            '<table><tr><th>Sampling time</th><th>A — immediate-release</th><th>B — slower-release</th></tr>' + rows + '</table>' +
+            '<p class="muted">Model: % dissolved = Qmax × (1 − e^(−k·t)). A: Qmax 100%, k 0.35/min. B: Qmax 95%, k 0.08/min. Apparatus: paddle, 50 rpm, 900 mL phosphate buffer pH 6.8, 37 °C. Sampling times: 5, 10, 15, 30, 45, 60 min. Educational model — not a measurement of a real tablet, and not a substitute for a real dissolution test.</p>';
+        }, "dissolution", null);
+    },
     enzyme: function () {
       panel("⚗️ Enzyme Kinetics", "Michaelis–Menten: v = Vmax·[S] ÷ (Km + [S]). Assumes steady state, single substrate, no inhibition, and [S] ≫ [E]. At [S] = Km, v = Vmax/2.",
         [{ key: "vmax", label: "Vmax", min: 1, max: 100, step: 1, value: 50, unit: "µM/min" },

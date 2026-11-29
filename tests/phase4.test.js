@@ -284,7 +284,7 @@ test('chromatography UI: plate spots, click to measure Rf, manual Rf', () => {
 test('registry: distillation + environmental/food entries, honest labels', () => {
   const window = makeWindow();
   const R = window.LaboraRegistry;
-  assert.equal(R.INSTRUMENTS.length, 28, 'registry should hold 28 instruments');
+  assert.equal(R.INSTRUMENTS.length, 29, 'registry should hold 29 instruments');
   const dist = R.get('distillation');
   assert.equal(dist.modelType, 'simplified');
   assert.equal(dist.section, 'lab');
@@ -537,10 +537,10 @@ test('clean load from the real index.html: Lab Builder section, hosts and module
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /id="sec-builder"/, 'Lab Builder page section exists');
   assert.match(html, /id="builder"/, 'Lab Builder host exists');
-  assert.match(html, /builder\.js\?v=2\.2\.1/, 'builder script is tagged with the current version');
+  assert.match(html, /builder\.js\?v=2\.3\.0/, 'builder script is tagged with the current version');
   assert.match(html, /data-nav="builder"/, 'Lab Builder is in the navigation');
-  assert.match(html, /v2\.2\.1 — 2026-11-28/, 'footer shows v2.2.1');
-  assert.match(html, /2\.2\.1/, 'version tag 2.2.1 is present');
+  assert.match(html, /v2\.3\.0 — 2026-11-29/, 'footer shows v2.3.0');
+  assert.match(html, /2\.3\.0/, 'version tag 2.3.0 is present');
 
   const dom = new JSDOM(html, { url: 'http://localhost:3000/', runScripts: 'dangerously' });
   const { window } = dom;

@@ -30,8 +30,8 @@
   var PREVIEW_CHARS = 500;
 
   var KNOWN_DISCIPLINES = ['molecular biology', 'genetics', 'chemistry', 'biochemistry', 'microbiology', 'cell biology', 'analytical chemistry'];
-  var TOOLKIT_IDS = ['molarity', 'dilution', 'a260', 'tm', 'ddct', 'serial', 'rcf', 'beer', 'stoich', 'yield'];
-  var MOL_IDS = ['replication', 'transcription', 'translation', 'pcr', 'gel', 'enzyme', 'membrane', 'mitosis', 'crispr', 'titration', 'spectro', 'microscopy', 'basepairing', 'diffusion', 'chromatography', 'folding', 'gene-expression'];
+  var TOOLKIT_IDS = ['molarity', 'dilution', 'a260', 'tm', 'ddct', 'serial', 'rcf', 'beer', 'stoich', 'yield', 'dose-prep', 'pharm-percent', 'form-molarity', 'dissolution-pct', 'dose-volume', 'batch-qty'];
+  var MOL_IDS = ['replication', 'transcription', 'translation', 'pcr', 'gel', 'enzyme', 'membrane', 'mitosis', 'crispr', 'titration', 'spectro', 'microscopy', 'basepairing', 'diffusion', 'chromatography', 'folding', 'gene-expression', 'receptor'];
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function esc(s) {

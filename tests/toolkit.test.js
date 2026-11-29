@@ -15,7 +15,7 @@
 //     calculator already returns it
 //   * standard curves are NOT duplicated: the Toolkit links to the
 //     Results Analyzer instead
-//   * UI: all 25 cards render (12 core + 13 advanced behind the
+//   * UI: all 31 cards render (15 core + 16 advanced behind the
 //     existing Beginner expander), Calculate shows formula +
 //     working + units, Save to Notebook / Save to course work,
 //     errors never get save buttons
@@ -428,16 +428,16 @@ function makeWindow() {
   return window;
 }
 
-test('UI: all 25 toolkit cards render — 12 core, 13 behind the Beginner expander', () => {
+test('UI: all 31 toolkit cards render — 15 core, 16 behind the Beginner expander', () => {
   const window = makeWindow();
   const cards = window.document.querySelectorAll('#toolkit > .card');
-  assert.equal(cards.length, 25, '10 existing + 14 new calculators + 1 link card');
+  assert.equal(cards.length, 31, '10 existing + 14 new calculators + 1 link card + 6 pharm calculators');
   const advanced = window.document.querySelectorAll('#toolkit > .card.tk-advanced');
-  assert.equal(advanced.length, 13);
-  assert.equal(cards.length - advanced.length, 12);
+  assert.equal(advanced.length, 16);
+  assert.equal(cards.length - advanced.length, 15);
   const toggle = window.document.querySelector('.tk-adv-toggle');
   assert.ok(toggle, 'Advanced expander exists');
-  assert.match(toggle.textContent, /13 more calculators/);
+  assert.match(toggle.textContent, /16 more calculators/);
   // Expander toggles the existing Beginner pattern (body.show-adv).
   toggle.dispatchEvent(new window.Event('click', { bubbles: true }));
   assert.ok(window.document.body.classList.contains('show-adv'));

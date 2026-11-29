@@ -2,7 +2,7 @@
 //   node --test tests/molview.test.js
 // Covers the Phase 2 part 1 contract:
 //   * 5 view switcher buttons render; each view lists its animations
-//   * 17 animations, every stage labelled "Educational schematic"
+//   * 18 animations, every stage labelled "Educational schematic"
 //   * playback controls (play/pause, replay, speed, progress) and
 //     step-by-step explanations render and navigate
 //   * openMol deep-links from a lab/instrument to the right animation,
@@ -80,14 +80,14 @@ test('render: 5 view buttons, cards populate, stage is a labelled schematic with
   assert.ok(q(window, '.mol-progress'), 'progress control must render');
   assert.ok(qa(window, '.mol-steps li').length >= 3, 'step-by-step explanations must render');
   assert.ok(q(window, '.mol-step-now'), 'current step must render');
-  assert.equal(window.LaboraAnalyze.molIds().length, 17, '17 animations');
+  assert.equal(window.LaboraAnalyze.molIds().length, 18, '18 animations');
   // Cross-realm array: compare serialised, not by prototype.
   assert.equal(JSON.stringify(Array.from(window.LaboraAnalyze.molViews())), JSON.stringify(['physical', 'instrument', 'cellular', 'molecular', 'data']));
 });
 
 test('views: each of the 5 views lists its own animations', () => {
   const window = makeWindow();
-  const expected = { 'Physical lab': 4, Instrument: 2, Cellular: 4, Molecular: 7, Data: 6 };
+  const expected = { 'Physical lab': 4, Instrument: 2, Cellular: 4, Molecular: 8, Data: 7 };
   for (const label of Object.keys(expected)) {
     openView(window, label);
     assert.equal(
@@ -107,7 +107,7 @@ test('deep link: openMol lands on the right animation and view', () => {
   assert.match(q(window, '#mol-stage').textContent, /25\.0 mL/);
   assert.equal(window.LaboraAnalyze.openMol('no-such-animation'), false);
   assert.equal(window.LaboraAnalyze.openMolView('data'), true);
-  assert.equal(qa(window, '#mol-list .card').length, 6);
+  assert.equal(qa(window, '#mol-list .card').length, 7);
   assert.equal(window.LaboraAnalyze.openMolView('nope'), false);
 });
 
@@ -208,7 +208,7 @@ test('readouts: data animations show numbers from the instrument models', () => 
   assert.match(q(window, '#mol-stage').textContent, /A–T.*2 hydrogen bonds|2 hydrogen bonds/);
 });
 
-test('experiments link into Molecular View; manuals know all 17 animations', () => {
+test('experiments link into Molecular View; manuals know all 18 animations', () => {
   const window = makeWindow();
   window.LaboraExperiments.render();
   window.LaboraExperiments.open('pcrgel');
@@ -219,7 +219,7 @@ test('experiments link into Molecular View; manuals know all 17 animations', () 
   assert.match(q(window, '#mol-stage').textContent, /Gel electrophoresis/);
 
   const M = window.LaboraManuals;
-  assert.equal(M.MOL_IDS.length, 17);
+  assert.equal(M.MOL_IDS.length, 18);
   for (const id of ['titration', 'spectro', 'microscopy', 'basepairing', 'diffusion', 'chromatography', 'folding', 'gene-expression']) {
     assert.ok(M.MOL_IDS.includes(id), 'MOL_IDS must include ' + id);
   }

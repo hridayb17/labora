@@ -1,8 +1,8 @@
 // Labora Lab Concepts — a browsable, searchable library of core lab
 // concepts and techniques across every bio major Labora serves:
 // molecular & cellular biology, microbiology, biochemistry, cell
-// biology, genetics, biotechnology, organic/analytical chemistry and
-// bioinformatics.
+// biology, genetics, biotechnology, organic/analytical chemistry,
+// bioinformatics and pharmaceutical sciences.
 //
 // Honesty rules (same as the rest of Labora):
 //   * Every formula is either one of Labora's own stated models
@@ -24,7 +24,7 @@
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
-  var DISCIPLINES = ['Molecular Biology', 'Genetics', 'Cell Biology', 'Microbiology', 'Biochemistry', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics', 'Environmental Science', 'Food Science'];
+  var DISCIPLINES = ['Molecular Biology', 'Genetics', 'Cell Biology', 'Microbiology', 'Biochemistry', 'Organic Chemistry', 'Analytical Chemistry', 'Bioinformatics', 'Environmental Science', 'Food Science', 'Pharmaceutical Sciences'];
 
   // Link kinds:
   //   instrument -> Virtual Lab instrument (LaboraInstruments.open)
@@ -61,7 +61,7 @@
     },
     {
       id: 'dilutions', title: 'Dilutions & molarity', kind: 'technique',
-      disciplines: ['Biochemistry', 'Analytical Chemistry', 'Molecular Biology', 'Microbiology', 'Organic Chemistry'],
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry', 'Analytical Chemistry', 'Molecular Biology', 'Microbiology', 'Organic Chemistry'],
       sim: true,
       summary: 'Molarity is moles of solute per litre of solution: M = moles ÷ volume (L). A dilution keeps the number of moles the same while the volume grows, so C₁V₁ = C₂V₂: stock concentration × stock volume = target concentration × final volume. A 10-fold serial dilution repeats a 1-in-10 step, so after n steps the dilution factor is 10⁻ⁿ.',
       formula: {
@@ -80,7 +80,7 @@
     },
     {
       id: 'spectro', title: 'Spectrophotometry & Beer–Lambert', kind: 'concept',
-      disciplines: ['Biochemistry', 'Molecular Biology', 'Analytical Chemistry'],
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry', 'Molecular Biology', 'Analytical Chemistry'],
       sim: true,
       summary: 'A spectrophotometer shines light of one wavelength through a sample and measures how much is absorbed. Beer–Lambert says absorbance A = ε × c × l: absorbance is proportional to concentration (c) when the extinction coefficient (ε) and path length (l, usually 1 cm) are fixed. You always blank first — with the same solvent and cuvette — so the reading is the sample alone, not the solvent. For double-stranded DNA, A₂₆₀ = 1.0 is about 50 µg/mL.',
       formula: {
@@ -200,7 +200,7 @@
     },
     {
       id: 'enzyme', title: 'Enzyme kinetics', kind: 'concept',
-      disciplines: ['Biochemistry', 'Molecular Biology'],
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry', 'Molecular Biology'],
       sim: true,
       summary: 'Enzyme rate rises with substrate concentration and then levels off as the enzyme saturates. Michaelis–Menten describes it: v = Vmax × [S] ÷ (Km + [S]). Vmax is the fastest rate (all enzyme busy); Km is the substrate concentration at half Vmax, and a low Km means the enzyme binds its substrate tightly. At [S] = Km the rate is exactly Vmax/2. The model assumes steady state, one substrate, no inhibition, and far more substrate than enzyme.',
       formula: {
@@ -217,7 +217,7 @@
     },
     {
       id: 'standard-curves', title: 'Standard curves', kind: 'concept',
-      disciplines: ['Biochemistry', 'Analytical Chemistry', 'Molecular Biology', 'Microbiology'],
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry', 'Analytical Chemistry', 'Molecular Biology', 'Microbiology'],
       sim: true,
       summary: 'A standard curve turns a raw reading into a concentration. You measure known standards, plot reading against concentration, fit a straight line (least-squares: y = mx + b), and read unknowns off the line. The fit quality is R² — near 1.0 means the points sit on the line. The curve only works inside the range of the standards: an unknown brighter than your brightest standard must be diluted and re-read, not extrapolated.',
       formula: {
@@ -444,7 +444,7 @@
     },
     {
       id: 'titration', title: 'Titration, pH & acid–base', kind: 'technique',
-      disciplines: ['Analytical Chemistry', 'Organic Chemistry', 'Biochemistry'],
+      disciplines: ['Pharmaceutical Sciences', 'Analytical Chemistry', 'Organic Chemistry', 'Biochemistry'],
       sim: true,
       summary: 'Titration finds an unknown concentration by adding a standard solution until the reaction is just complete — the equivalence point. For a strong acid with a strong base that is where moles of H⁺ equal moles of OH⁻, and the pH jumps sharply through 7. pH is −log₁₀[H⁺]: each pH unit is a ten-fold change in hydrogen-ion concentration. Phenolphthalein turns pink above about pH 8.2, just past the equivalence point, so the first permanent pale pink is the endpoint. A pH meter reads the same chemistry by electrode voltage after a two-point calibration (pH 4.00 and 7.00 buffers).',
       formula: {
@@ -462,7 +462,7 @@
     },
     {
       id: 'chromatography', title: 'Chromatography', kind: 'technique',
-      disciplines: ['Organic Chemistry', 'Analytical Chemistry', 'Biochemistry'],
+      disciplines: ['Pharmaceutical Sciences', 'Organic Chemistry', 'Analytical Chemistry', 'Biochemistry'],
       sim: true,
       summary: 'Chromatography separates a mixture because its components spend different amounts of time stuck to a stationary phase versus moving with a mobile phase. On paper or thin-layer plates the result is a retention factor: Rf = distance moved by the compound ÷ distance moved by the solvent front, measured from the same origin line. Rf is always between 0 and 1 and is only comparable within the same system — same plate, same solvent, same conditions. HPLC is the same idea under pressure in a column; Labora explains it but does not simulate it.',
       formula: {
@@ -584,6 +584,166 @@
         { type: 'concept', id: 'measurement', label: 'Related: Measurement & uncertainty →' }
       ],
       related: ['measurement', 'titration', 'dilutions']
+    },
+    // ---- Pharmaceutical Sciences ----
+    // Dissolution and drug–receptor interaction have a real simulation
+    // in Labora (instrument / Molecular View). The pharmacokinetics
+    // entries below are explanation-only with defined-model worked
+    // examples: Labora has no instrument that measures a drug in a
+    // body, and none of these numbers is a measurement of a real drug
+    // or a dosing recommendation.
+    {
+      id: 'dissolution', title: 'Dissolution — how a tablet releases its drug', kind: 'technique',
+      disciplines: ['Pharmaceutical Sciences', 'Analytical Chemistry', 'Biochemistry'],
+      sim: true,
+      summary: 'Dissolution is how fast a solid dosage form releases its drug into solution. In a paddle apparatus a tablet sits in a stated volume of medium (here 900 mL phosphate buffer pH 6.8 at 37 °C, paddle 50 rpm) and samples are taken at set times (5, 10, 15, 30, 45, 60 min) and assayed — usually by UV absorbance against a standard curve. Each sample gives % released = amount dissolved ÷ label claim × 100. A fast (immediate-release) formulation climbs steeply and plateaus near 100%; a slower-release one climbs more gently. Dissolution is a bench test of the formulation, not a measurement in a body — it does not by itself say how much drug reaches the blood.',
+      formula: {
+        label: '% released = amount dissolved ÷ label claim × 100 · Model: % = Qmax × (1 − e^(−k·t))',
+        expr: '% released = dissolved / label × 100',
+        example: 'Worked example: a sample assay finds 85 mg dissolved from a tablet with a 100 mg label claim. % released = 85 ÷ 100 × 100 = 85%. In the Dissolution Tester model, Formulation A reaches 100 × (1 − e^(−0.35 × 10)) = 97.0% by 10 min, while Formulation B reaches 95 × (1 − e^(−0.08 × 10)) = 52.3% — the same time, very different release.'
+      },
+      links: [
+        { type: 'instrument', id: 'dissolution', label: 'Run the Dissolution Tester →' },
+        { type: 'toolkit', id: 'dissolution-pct', label: 'Dissolution % released calculator →' },
+        { type: 'concept', id: 'auc', label: 'Related: AUC (total exposure) →' }
+      ],
+      related: ['auc', 'cmax', 'chromatography']
+    },
+    {
+      id: 'receptor', title: 'Drug–receptor interaction & dose–response', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry'],
+      sim: true,
+      summary: 'Most drugs work by binding a receptor — a protein, usually in a cell membrane — the way a substrate binds an enzyme: by shape and chemistry. Occupancy is the fraction of receptors bound: occupancy = [L] ÷ (Kd + [L]), where [L] is the drug concentration and Kd is the concentration at which half the receptors are occupied. The response follows the Hill curve: response = Emax × [L] ÷ (EC50 + [L]) for a Hill coefficient of 1. EC50 is the dose giving half the maximum response; Emax is the ceiling — no dose gives more. A competitive antagonist competes for the same binding site: it shifts the curve to the right (EC50 rises) but a high enough agonist dose still reaches Emax. A non-competitive antagonist lowers the ceiling (Emax falls) and no agonist dose can overcome it.',
+      formula: {
+        label: 'Hill: response = Emax × [L] ÷ (EC50 + [L]) (n = 1) · Occupancy = [L] ÷ (Kd + [L])',
+        expr: 'response = Emax·[L] / (EC50 + [L])',
+        example: 'Worked example (defined model: EC50 = 10 nM, Emax = 100%): at [L] = 30 nM, response = 100 × 30 ÷ (10 + 30) = 75%. At [L] = 10 nM (the EC50) the response is exactly 50%. A competitive antagonist at 30 nM with Ki = 10 nM shifts EC50 to 10 × (1 + 30 ÷ 10) = 40 nM, so the same 30 nM agonist dose then gives 100 × 30 ÷ (40 + 30) = 42.9%.'
+      },
+      links: [
+        { type: 'mol', id: 'receptor', label: 'See it in Molecular View →' },
+        { type: 'toolkit', id: 'dose-volume', label: 'Dose ↔ volume calculator →' },
+        { type: 'instrument', id: 'dissolution', label: 'Related: Dissolution Tester →' }
+      ],
+      related: ['enzyme', 'half-life', 'bioavailability']
+    },
+    {
+      id: 'half-life', title: 'Half-life (t½)', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry'],
+      sim: false,
+      summary: 'The half-life is the time for a drug’s concentration in the blood to fall by half, when elimination follows first-order kinetics (a constant fraction removed per hour). After one half-life 50% remains, after two 25%, after three 12.5% — and after about five half-lives roughly 97% is gone. The elimination rate constant is k = ln(2) ÷ t½ ≈ 0.693 ÷ t½. Half-life is a property of the drug and the body together: it depends on both clearance (how fast the drug is removed) and volume of distribution (how widely it spreads). Labora has no instrument that measures a drug in a body — this entry is explanation only, with a defined-model worked example.',
+      formula: {
+        label: 'C(t) = C₀ × (1/2)^(t ÷ t½) · k = ln(2) ÷ t½',
+        expr: 'C(t) = C₀·(1/2)^(t/t½)',
+        example: 'Worked example (defined model): a drug starts at C₀ = 80 mg/L with a half-life of 4 hours. After 12 hours — three half-lives — C = 80 × (1/2)³ = 80 ÷ 8 = 10 mg/L. The elimination rate constant is k = 0.693 ÷ 4 = 0.173 per hour. After five half-lives (20 hours) about 97% is gone: 80 × (1/2)⁵ = 2.5 mg/L.'
+      },
+      links: [
+        { type: 'concept', id: 'clearance', label: 'Related: Clearance →' },
+        { type: 'concept', id: 'volume-distribution', label: 'Related: Volume of distribution →' },
+        { type: 'toolkit', id: 'dose-volume', label: 'Closest: Dose ↔ volume calculator →' }
+      ],
+      related: ['clearance', 'bioavailability', 'cmax']
+    },
+    {
+      id: 'cmax', title: 'Cmax & Tmax', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences'],
+      sim: false,
+      summary: 'Cmax is the highest drug concentration measured in the blood after a dose, and Tmax is the time it occurs. They describe the peak of the concentration–time curve: how high the drug gets, and how quickly. A fast-dissolving formulation usually reaches a higher Cmax sooner (shorter Tmax); a slower-release one peaks lower and later. Cmax says nothing about total exposure on its own — a high brief peak and a lower sustained level can have the same total exposure, which is what AUC measures. Labora has no instrument that measures a drug in a body — this entry is explanation only, using the same defined data as the AUC entry.',
+      formula: {
+        label: 'Cmax = highest measured concentration · Tmax = time of Cmax',
+        expr: 'Cmax = max(C₀, C₁, …)',
+        example: 'Worked example (defined model data): after one dose, concentrations are 0 mg/L at 0 h, 42 at 1 h, 68 at 2 h, 55 at 4 h and 30 at 8 h. Cmax = 68 mg/L and Tmax = 2 h — the highest value and the time it was measured.'
+      },
+      links: [
+        { type: 'concept', id: 'auc', label: 'Related: AUC (total exposure) →' },
+        { type: 'concept', id: 'half-life', label: 'Related: Half-life →' },
+        { type: 'instrument', id: 'dissolution', label: 'Closest: Dissolution Tester (release drives the peak) →' }
+      ],
+      related: ['auc', 'bioavailability', 'dissolution']
+    },
+    {
+      id: 'auc', title: 'AUC — area under the curve', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry'],
+      sim: false,
+      summary: 'AUC is the total exposure to a drug: the area under the concentration–time curve, in units like mg·h/L. It is calculated from measured concentrations with the trapezoidal rule — each pair of neighbouring points forms a trapezium, and the areas are added up. AUC is what bioavailability and clearance are calculated from, so it is the central number in pharmacokinetics. A bigger AUC means more total drug exposure, whether from a bigger dose, better absorption, or slower elimination. Labora has no instrument that measures a drug in a body — this entry is explanation only, with a defined-model worked example.',
+      formula: {
+        label: 'AUC = Σ (C₁ + C₂) ÷ 2 × (t₂ − t₁) — trapezoidal rule',
+        expr: 'AUC = Σ (C₁+C₂)/2 × Δt',
+        example: 'Worked example (same defined data as Cmax: 0, 42, 68, 55, 30 mg/L at 0, 1, 2, 4, 8 h). 0–1 h: (0+42)÷2×1 = 21; 1–2 h: (42+68)÷2×1 = 55; 2–4 h: (68+55)÷2×2 = 123; 4–8 h: (55+30)÷2×4 = 170. AUC₀₋₈ = 21 + 55 + 123 + 170 = 369 mg·h/L.'
+      },
+      links: [
+        { type: 'concept', id: 'cmax', label: 'Related: Cmax & Tmax →' },
+        { type: 'concept', id: 'bioavailability', label: 'Related: Bioavailability →' },
+        { type: 'instrument', id: 'dissolution', label: 'Closest: Dissolution Tester →' }
+      ],
+      related: ['cmax', 'bioavailability', 'clearance']
+    },
+    {
+      id: 'first-pass', title: 'First-pass metabolism', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences'],
+      sim: false,
+      summary: 'A drug swallowed by mouth is absorbed from the gut into the portal vein, which carries it straight to the liver before it reaches the rest of the body. The liver’s enzymes metabolise some of it on that first pass — so less than the absorbed dose ever reaches the systemic circulation. The fraction surviving is 1 − E, where E is the hepatic extraction ratio (the fraction the liver removes in one pass). A drug with a high extraction ratio loses most of its dose this way, which is why some drugs are given by a route that bypasses the liver. Real first-pass loss also depends on gut-wall metabolism and on how completely the dose is absorbed, which the simple model here does not include. Labora has no instrument that measures a drug in a body — this entry is explanation only.',
+      formula: {
+        label: 'Fraction reaching the blood = 1 − extraction ratio (E)',
+        expr: 'surviving fraction = 1 − E',
+        example: 'Worked example (defined model): a drug has a hepatic extraction ratio E = 0.6. Of a 100 mg oral dose that is fully absorbed, 100 × (1 − 0.6) = 40 mg reaches the systemic circulation before any other losses. A drug with E = 0.9 would let only 10 mg through.'
+      },
+      links: [
+        { type: 'concept', id: 'bioavailability', label: 'Related: Bioavailability →' },
+        { type: 'concept', id: 'half-life', label: 'Related: Half-life →' },
+        { type: 'concept', id: 'clearance', label: 'Related: Clearance →' }
+      ],
+      related: ['bioavailability', 'clearance', 'receptor']
+    },
+    {
+      id: 'bioavailability', title: 'Bioavailability (F)', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences'],
+      sim: false,
+      summary: 'Bioavailability (F) is the fraction of an administered dose that reaches the systemic circulation unchanged. An intravenous dose has F = 1 (100%) by definition — it goes straight into the blood. An oral dose loses some to incomplete absorption and to first-pass metabolism, so its F is lower. F is measured by comparing AUCs: F = (AUC_oral ÷ AUC_iv) × (Dose_iv ÷ Dose_oral). The dose correction matters only when the two doses differ; with equal doses it cancels out. F is never above 1. Labora has no instrument that measures a drug in a body — this entry is explanation only, with a defined-model worked example.',
+      formula: {
+        label: 'F = (AUC_oral ÷ AUC_iv) × (Dose_iv ÷ Dose_oral)',
+        expr: 'F = (AUC_oral/AUC_iv) × (Dose_iv/Dose_oral)',
+        example: 'Worked example (defined model data): the same 500 mg dose gives AUC_oral = 369 mg·h/L (the trapezoidal example) and AUC_iv = 615 mg·h/L. F = (369 ÷ 615) × (500 ÷ 500) = 0.60 = 60% — 60% of the oral dose reaches the blood.'
+      },
+      links: [
+        { type: 'concept', id: 'auc', label: 'Related: AUC →' },
+        { type: 'concept', id: 'first-pass', label: 'Related: First-pass metabolism →' },
+        { type: 'concept', id: 'cmax', label: 'Related: Cmax & Tmax →' }
+      ],
+      related: ['auc', 'first-pass', 'clearance']
+    },
+    {
+      id: 'clearance', title: 'Clearance (CL)', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry'],
+      sim: false,
+      summary: 'Clearance is the volume of blood completely cleared of drug per unit time — usually litres per hour. It is a rate of removal, not a speed: the same clearance clears a concentrated sample and a dilute one at the same volume rate, because it removes a constant fraction per hour, not a constant amount. For an intravenous bolus in a one-compartment model, CL = Dose ÷ AUC. Clearance is the sum of all the ways the body removes the drug (mainly liver metabolism and kidney excretion). Together with volume of distribution it sets the half-life: t½ = 0.693 × Vd ÷ CL. Labora has no instrument that measures a drug in a body — this entry is explanation only, with a defined-model worked example.',
+      formula: {
+        label: 'CL = Dose ÷ AUC (intravenous bolus, one compartment)',
+        expr: 'CL = Dose / AUC',
+        example: 'Worked example (defined model data): a 500 mg intravenous dose gives AUC = 369 mg·h/L. CL = 500 ÷ 369 = 1.36 L/h — the volume of blood completely cleared of drug per hour.'
+      },
+      links: [
+        { type: 'concept', id: 'volume-distribution', label: 'Related: Volume of distribution →' },
+        { type: 'concept', id: 'half-life', label: 'Related: Half-life →' },
+        { type: 'concept', id: 'auc', label: 'Related: AUC →' }
+      ],
+      related: ['volume-distribution', 'half-life', 'bioavailability']
+    },
+    {
+      id: 'volume-distribution', title: 'Volume of distribution (Vd)', kind: 'concept',
+      disciplines: ['Pharmaceutical Sciences', 'Biochemistry'],
+      sim: false,
+      summary: 'Volume of distribution is the apparent volume the drug would occupy if it were evenly spread through the body at the concentration measured just after dosing: Vd = Dose ÷ C₀, where C₀ is the initial concentration extrapolated back to the moment of dosing. It is a calculated volume, not a real space in the body. A Vd near the body’s water volume (~42 L) means the drug stays mostly in body water; a Vd far larger means the drug concentrates in tissues, so the blood concentration looks low for the dose given. Together with clearance it sets the half-life: t½ = 0.693 × Vd ÷ CL. Labora has no instrument that measures a drug in a body — this entry is explanation only, with a defined-model worked example.',
+      formula: {
+        label: 'Vd = Dose ÷ C₀ · t½ = 0.693 × Vd ÷ CL',
+        expr: 'Vd = Dose / C₀',
+        example: 'Worked example (defined model data): a 500 mg intravenous dose gives an extrapolated initial concentration C₀ = 25 mg/L. Vd = 500 ÷ 25 = 20 L — the apparent volume the drug would occupy at C₀. With CL = 1.36 L/h, t½ = 0.693 × 20 ÷ 1.36 = 10.2 h.'
+      },
+      links: [
+        { type: 'concept', id: 'clearance', label: 'Related: Clearance →' },
+        { type: 'concept', id: 'half-life', label: 'Related: Half-life →' },
+        { type: 'toolkit', id: 'dose-volume', label: 'Closest: Dose ↔ volume calculator →' }
+      ],
+      related: ['clearance', 'half-life', 'bioavailability']
     }
   ];
 
@@ -666,7 +826,7 @@
     var host = $('#concepts');
     if (!host) return;
     host.innerHTML =
-      '<p class="muted">Core lab concepts and techniques across every bio major — molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology, organic and analytical chemistry, bioinformatics, environmental science and food science. Every formula is a Labora model or a standard textbook formula, and every worked example shows its arithmetic. Entries with no simulation yet say so plainly.</p>' +
+      '<p class="muted">Core lab concepts and techniques across every bio major — molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology, organic and analytical chemistry, bioinformatics, environmental science, food science and pharmaceutical sciences. Every formula is a Labora model or a standard textbook formula, and every worked example shows its arithmetic. Entries with no simulation yet say so plainly.</p>' +
       '<div class="concept-controls" role="search">' +
       '<label for="concepts-q">Search concepts <input type="search" id="concepts-q" placeholder="e.g. titration, Rf, doubling time, NMR" value="' + esc(state.q) + '"></label>' +
       '<label for="concepts-disc">Discipline <select id="concepts-disc">' +

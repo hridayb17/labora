@@ -59,15 +59,15 @@ function setInput(window, sel, value) {
   return el;
 }
 
-test('render: equipment library shows all 28 registry instruments, open export kept (manuals.js uses it)', () => {
+test('render: equipment library shows all 29 registry instruments, open export kept (manuals.js uses it)', () => {
   const window = makeWindow();
   window.LaboraInstruments.render();
-  // The library is the whole registry, not just the 13 Virtual Lab
-  // instruments: 12 fully-interactive + 1 simplified distillation in
+  // The library is the whole registry, not just the 14 Virtual Lab
+  // instruments: 13 fully-interactive + 1 simplified distillation in
   // the Virtual Lab, 3 simplified (Play Lab), 12 conceptual-only,
   // each labelled with its real model type.
-  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card').length, 28);
-  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card .badge').length, 28);
+  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card').length, 29);
+  assert.equal(window.document.querySelectorAll('#instrument-list .ins-card .badge').length, 29);
   assert.ok(window.document.querySelector('#ins-q'), 'search box present');
   assert.ok(window.document.querySelectorAll('.ins-filter').length >= 8, 'category filters present');
   assert.equal(typeof window.LaboraInstruments.open, 'function');
