@@ -39,6 +39,10 @@
     if (st && !st.innerHTML.trim()) st.innerHTML = '<p class="muted">Pick an experiment above.</p>';
   }
 
+  // Molecular View 2.0 deep link: the animation that shows what this
+  // experiment is doing at the molecular scale (or null when none fits).
+  var EXP_MOL = { qpcr: 'pcr', purity: 'spectro', restriction: 'gel', gram: 'microscopy', plasmid: 'replication', pcrgel: 'gel', transformation: 'gene-expression', bradford: 'spectro', enzyme: 'enzyme', dilution: 'diffusion' };
+
   // Framework: def = {title, intro, steps[], checks[], inputs[], compute(vals)->html, assumptions}
   function openExp(id) {
     var def = DEFS[id];
@@ -58,7 +62,7 @@
       '<div class="exp-save" style="margin-top:10px;"></div></div>'
     );
     stage.appendChild(wrap);
-    setTimeout(function () { stage.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30);
+    setTimeout(function () { if (stage && stage.scrollIntoView) { try { stage.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* jsdom / old browsers: scrolling is a nicety */ } } }, 30);
     // Procedure toggle: visible in Beginner (guided), collapsed in Expert
     // (CSS hides .exp-steps/.exp-checks until .show-proc is set). The
     // button is always there, so either mode can flip it.
@@ -132,6 +136,11 @@
       doCalculate();
     }, "primary"));
     $(".exp-actions", wrap).appendChild(btn("← Back to experiments", function () { render(); $("#exp-stage").innerHTML = '<p class="muted">Pick an experiment above.</p>'; }));
+    // Deep link into Molecular View (Learn) on the matching animation.
+    var molId = EXP_MOL[id];
+    if (molId && window.LaboraAnalyze && typeof window.LaboraAnalyze.openMol === 'function') {
+      $(".exp-actions", wrap).appendChild(btn("See it in Molecular View \u2192", function () { window.LaboraAnalyze.openMol(molId); }));
+    }
   }
 
   var DEFS = {
@@ -435,5 +444,5 @@
     }
   };
 
-  window.LaboraExperiments = { render: render };
+  window.LaboraExperiments = { render: render, open: openExp };
 })();

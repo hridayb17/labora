@@ -31,7 +31,7 @@
 
   var KNOWN_DISCIPLINES = ['molecular biology', 'genetics', 'chemistry', 'biochemistry', 'microbiology', 'cell biology', 'analytical chemistry'];
   var TOOLKIT_IDS = ['molarity', 'dilution', 'a260', 'tm', 'ddct', 'serial', 'rcf', 'beer'];
-  var MOL_IDS = ['replication', 'transcription', 'translation', 'pcr', 'gel', 'enzyme', 'membrane', 'mitosis', 'crispr'];
+  var MOL_IDS = ['replication', 'transcription', 'translation', 'pcr', 'gel', 'enzyme', 'membrane', 'mitosis', 'crispr', 'titration', 'spectro', 'microscopy', 'basepairing', 'diffusion', 'chromatography', 'folding', 'gene-expression'];
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function esc(s) {
@@ -387,10 +387,18 @@
     { id: 'enzyme', re: /enzyme|michaelis/i },
     { id: 'mitosis', re: /mitosis/i },
     { id: 'crispr', re: /crispr/i },
-    { id: 'membrane', re: /membrane transport/i }
+    { id: 'membrane', re: /membrane transport/i },
+    { id: 'titration', re: /titration/i },
+    { id: 'spectro', re: /spectrophotometr|absorbance|beer/i },
+    { id: 'microscopy', re: /microscop/i },
+    { id: 'basepairing', re: /base pair|complementar/i },
+    { id: 'diffusion', re: /diffusion/i },
+    { id: 'chromatography', re: /chromatograph/i },
+    { id: 'folding', re: /protein folding|folding/i },
+    { id: 'gene-expression', re: /gene expression/i }
   ];
   var CALC_TITLES = { molarity: 'Molarity', dilution: 'Dilution — C₁V₁ = C₂V₂', a260: 'DNA purity & concentration (A₂₆₀)', tm: 'Primer Tm (Wallace rule)', ddct: 'ΔΔCt fold change', serial: 'Serial dilution', rcf: 'RCF (relative centrifugal force)', beer: 'Beer–Lambert concentration' };
-  var MOL_TITLES = { replication: 'DNA replication', transcription: 'Transcription', translation: 'Translation', pcr: 'PCR cycles', gel: 'Gel electrophoresis', enzyme: 'Enzyme–substrate', membrane: 'Membrane transport', mitosis: 'Mitosis', crispr: 'CRISPR cut' };
+  var MOL_TITLES = { replication: 'DNA replication', transcription: 'Transcription', translation: 'Translation', pcr: 'PCR cycles', gel: 'Gel electrophoresis', enzyme: 'Enzyme–substrate', membrane: 'Membrane transport', mitosis: 'Mitosis', crispr: 'CRISPR cut', titration: 'Titration — proton transfer', spectro: 'Spectrophotometry — light absorption', microscopy: 'Microscopy — cellular structures', basepairing: 'DNA base pairing', diffusion: 'Diffusion', chromatography: 'Chromatography separation', folding: 'Protein folding', 'gene-expression': 'Gene expression' };
 
   function buildQuiz(text, topics, kind) {
     // topics: [{term, question}] — correct answer is ALWAYS a sentence
@@ -1099,7 +1107,13 @@
       });
     });
     host.querySelectorAll('[data-open-mol]').forEach(function (b) {
-      b.addEventListener('click', function () { L.show('learn'); });
+      b.addEventListener('click', function () {
+        // Open Molecular View on that exact animation when available;
+        // otherwise just land on Learn.
+        if (window.LaboraAnalyze && typeof window.LaboraAnalyze.openMol === 'function') {
+          window.LaboraAnalyze.openMol(b.getAttribute('data-open-mol'));
+        } else { L.show('learn'); }
+      });
     });
     $('#m-save-spec', host).addEventListener('click', function () {
       var lines = ['Manual-to-Lab: ' + s.title, 'Discipline: ' + s.discipline, '', 'Overview: ' + s.overview, '', 'Steps:'];

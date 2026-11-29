@@ -36,6 +36,21 @@
     if (t === "conceptual") return "Conceptual only";
     return t || "—";
   }
+  // ---- Molecular View 2.0 sync + deep links ----
+  // The last state of each deepened instrument, so Molecular View can
+  // start its animation where the user left the instrument (e.g. the
+  // titration volume reached, the gel samples loaded). Plain data only;
+  // a failure here must never break the instrument.
+  function molSync(key, data) {
+    try { window.__laboraMolSync = window.__laboraMolSync || {}; window.__laboraMolSync[key] = data; } catch (e) { /* never break the instrument */ }
+  }
+  // Button that opens Molecular View on the matching animation. Returns
+  // null when the Analyze module (or its deep link) has not loaded, so
+  // instruments still work standalone.
+  function molViewBtn(molId) {
+    if (!molId || !window.LaboraAnalyze || typeof window.LaboraAnalyze.openMol !== 'function') return null;
+    return btn('See it in Molecular View \u2192', function () { window.LaboraAnalyze.openMol(molId); });
+  }
   function modelBadgeHTML(id) {
     var rec = regRec(id);
     if (!rec) return "";
@@ -156,7 +171,7 @@
   // texts = [{key,label,placeholder}] (text/number inputs),
   // compute(vals) -> HTML string for the live output.
   // registryId (optional) adds the model-type badge + assumptions.
-  function panel(title, model, controls, texts, compute, registryId) {
+  function panel(title, model, controls, texts, compute, registryId, molId) {
     var stage = $("#instrument-stage");
     stage.innerHTML = "";
     var wrap = L.el(
@@ -199,6 +214,8 @@
     $(".ins-actions", wrap).appendChild(btn("💾 Save reading to Notebook", function () {
       L.saveNote(title + " — instrument reading", $(".ins-out", wrap).innerText + "\nModel: " + model);
     }));
+    var mvBtn = molViewBtn(molId);
+    if (mvBtn) $(".ins-actions", wrap).appendChild(mvBtn);
     $(".ins-actions", wrap).appendChild(btn("← Back to instruments", function () { render(); $("#instrument-stage").innerHTML = '<p class="muted">Pick an instrument above.</p>'; }));
     return { update: update, vals: vals };
   }
@@ -206,7 +223,7 @@
   // Shell for the deepened (custom) instruments: title, model line,
   // model-type badge + assumptions, a body container, and the standard
   // Save-to-Notebook / Back actions. saveTextFn() supplies the text saved.
-  function shell(title, model, registryId, saveTextFn) {
+  function shell(title, model, registryId, saveTextFn, molId) {
     var stage = $("#instrument-stage");
     stage.innerHTML = "";
     var wrap = L.el(
@@ -219,6 +236,8 @@
     actions.appendChild(btn("💾 Save reading to Notebook", function () {
       L.saveNote(title + " — instrument reading", saveTextFn());
     }));
+    var mvBtn2 = molViewBtn(molId);
+    if (mvBtn2) actions.appendChild(mvBtn2);
     actions.appendChild(btn("← Back to instruments", function () { render(); $("#instrument-stage").innerHTML = '<p class="muted">Pick an instrument above.</p>'; }));
     setTimeout(scrollStage, 30);
     return { wrap: wrap, body: $(".ins-body", wrap) };
@@ -315,7 +334,7 @@
           "Focus: " + Models.focusState(st.coarse, st.fine) + " (coarse " + st.coarse + ", fine " + st.fine + ")\n" +
           "Illumination: " + st.illum + "% — " + Models.illuminationState(st.illum) + "\n" +
           "Stage offset: x " + st.sx + ", y " + st.sy + " steps\nStructures: " + spec.structures.join(", ");
-      });
+      }, "microscopy");
     var body = sh.body;
     body.innerHTML =
       '<div class="row" style="margin:6px 0"><strong>Objective:</strong> <span class="obj-btns"></span></div>' +
@@ -384,6 +403,7 @@
       var focus = Models.focusState(st.coarse, st.fine);
       var illum = Models.illuminationState(st.illum);
       var spec = SPECIMENS[st.specimen];
+      molSync('microscope', { objective: st.obj, specimen: spec.name, mag: mag });
       // Objective + specimen button highlights
       $all("[data-obj]", body).forEach(function (b) { b.classList.toggle("primary", parseInt(b.dataset.obj, 10) === st.obj); });
       $all("[data-specimen]", body).forEach(function (b) { b.classList.toggle("primary", b.dataset.specimen === st.specimen); });
@@ -582,7 +602,7 @@
         lines.push("Readings (volume mL, pH):");
         st.log.forEach(function (r) { lines.push("  " + fmt(r.v, 2) + " mL — pH " + fmt(r.ph)); });
         return lines.join("\n");
-      });
+      }, "titration");
     var body = sh.body;
     body.innerHTML =
       '<div class="row" style="align-items:flex-start">' +
@@ -674,6 +694,7 @@
 
     function update() {
       var ph = Models.titrPH(st.v, TITR.acidMl, TITR.acidM, TITR.baseM);
+      molSync('titration', { v: st.v, ph: ph });
       var pink = ph > 8.2;
       var liquid = $(".ins-flask-liquid", body);
       liquid.style.background = pink ? "#f7a8c4" : "#cfe8ef";
@@ -734,7 +755,7 @@
         });
         if (st.estimate) lines.push(st.estimate.replace(/<[^>]+>/g, ""));
         return lines.join("\n");
-      });
+      }, "gel");
     var body = sh.body;
     body.innerHTML =
       '<h3 style="margin-top:4px">Load the lanes</h3>' +
@@ -893,6 +914,13 @@
       var any = st.lanes.some(function (lane) { return lane.loaded && GEL_SAMPLES[lane.sample].frags.length > 0; });
       if (!any) { st.estimate = "⚠️ Load at least one sample with DNA first."; $(".gel-estimate", body).innerHTML = st.estimate; return; }
       st.run = true; st.estimate = "Gel running… bands migrate by size (smallest furthest). Click any band to estimate its size from the ladder.";
+      (function () {
+        var loaded = st.lanes.filter(function (lane) { return lane.loaded && GEL_SAMPLES[lane.sample].frags.length; });
+        if (loaded.length) {
+          var first = GEL_SAMPLES[loaded[0].sample];
+          molSync('gel', { sample: first.name, frags: first.frags });
+        }
+      })();
       renderAll();
     });
     $(".act-reset-gel", body).addEventListener("click", function () {
@@ -943,7 +971,7 @@
         if (st.lastRead) lines.push(st.lastRead.replace(/<[^>]+>/g, ""));
         if (st.cal) lines.push("Calibration curve (260 nm): slope " + fmt(st.cal.slope, 5) + " A per µg/mL, intercept " + fmt(st.cal.intercept, 4) + ", R² = " + fmt(st.cal.r2, 4) + ". Unknown from curve: " + fmt(st.cal.unknownC, 1) + " µg/mL (true 37.5 µg/mL).");
         return lines.join("\n");
-      });
+      }, "spectro");
     var body = sh.body;
     body.innerHTML =
       '<div class="row" style="margin:6px 0"><strong>Wavelength:</strong> <span class="wl-btns"></span></div>' +
@@ -1076,6 +1104,8 @@
       $(".blank-status", body).innerHTML = st.blanked
         ? "✓ Blanked at " + st.blankLambda + " nm"
         : "Not blanked — readings are blocked until you blank.";
+      var cuvNow = SPECTRO_CUVETTES[st.cuvette];
+      molSync('spectro', { lambda: st.lambda, a260: cuvNow.a260 || 0, cuvette: cuvNow.name, blanked: st.blanked });
       var out = st.lastRead || "Select a cuvette and measure. <strong>Blank first</strong> — the blank cuvette (buffer) sets A = 0.00 at the current wavelength.";
       $(".ins-out", body).innerHTML = out;
       var fb = $(".spec-fb", body);
@@ -1107,12 +1137,13 @@
          { key: "front", label: "Solvent front distance", min: 1, max: 10, step: 0.1, value: 8.0, unit: "cm" }],
         [], function (v) {
           var rf = v.spot / v.front;
+          molSync('chrom', { spot: v.spot, front: v.front, rf: rf });
           return "Rf = " + fmt(v.spot, 1) + " cm ÷ " + fmt(v.front, 1) + " cm = <strong>" + fmt(rf, 2) + "</strong><br>" +
             (rf > 1 ? "⚠️ Rf cannot exceed 1 — the spot cannot pass the solvent front. Check your measurements." :
               rf > 0.7 ? "High Rf — the compound travels with the solvent (weakly retained, more non-polar in this system)." :
               rf < 0.3 ? "Low Rf — the compound is strongly retained by the stationary phase (more polar in this system)." :
               "Mid-range Rf — moderate retention.") + "<br>Compare Rf values only between runs on the same system (same solvent, same plate).";
-        }, "chrom");
+        }, "chrom", "chromatography");
     },
     enzyme: function () {
       panel("⚗️ Enzyme Kinetics", "Michaelis–Menten: v = Vmax·[S] ÷ (Km + [S]). Assumes steady state, single substrate, no inhibition, and [S] ≫ [E]. At [S] = Km, v = Vmax/2.",
@@ -1121,12 +1152,13 @@
          { key: "s", label: "Substrate [S]", min: 0.1, max: 20, step: 0.1, value: 2.0, unit: "mM" }],
         [], function (v) {
           var rate = v.vmax * v.s / (v.km + v.s);
+          molSync('enzyme', { vmax: v.vmax, km: v.km, s: v.s, rate: rate });
           return "v = Vmax·[S] ÷ (Km + [S]) = " + v.vmax + " × " + fmt(v.s) + " ÷ (" + fmt(v.km) + " + " + fmt(v.s) + ") = <strong>" + fmt(rate, 2) + " µM/min</strong><br>" +
             "That is " + fmt(rate / v.vmax * 100, 0) + "% of Vmax. " +
             (Math.abs(v.s - v.km) < 0.05 ? "At [S] = Km, v = Vmax/2 exactly." :
               v.s < v.km ? "Below Km — the rate is roughly proportional to [S] (first-order region)." :
               "Above Km — the enzyme is approaching saturation (zero-order region).");
-        }, "enzyme");
+        }, "enzyme", "enzyme");
     },
     centrifuge: function () {
       panel("🌀 Centrifuge", "RCF = 1.118 × 10⁻⁵ × r × rpm², with rotor radius r in cm. RCF is the “× g” force on the sample — rpm alone does not define it; the rotor radius matters.",
@@ -1146,10 +1178,11 @@
          { key: "eff", label: "Efficiency E", min: 0.5, max: 1, step: 0.01, value: 1.0, unit: "" }],
         [], function (v) {
           var copies = v.n0 * Math.pow(1 + v.eff, v.n);
+          molSync('pcr', { n0: v.n0, n: v.n, eff: v.eff, copies: copies });
           return "Copies = N₀·(1+E)ⁿ = " + v.n0 + " × (1 + " + fmt(v.eff) + ")^" + v.n + " = <strong>" + Math.round(copies).toLocaleString() + "</strong><br>" +
             "At 100% efficiency (E = 1.0), 15 cycles from 1 template gives 2¹⁵ = 32,768 copies; 30 cycles gives ~1.07 × 10⁹.<br>" +
             "Cycle profile (model): 95 °C denature 30 s → 58 °C anneal 30 s → 72 °C extend 30 s per cycle.";
-        }, "pcr");
+        }, "pcr", "pcr");
     },
     phmeter: function () {
       panel("📟 pH Meter", "Two-point calibration with pH 4.00 and 7.00 buffers, then a reading from the electrode voltage. Model: pH = 7.00 − (V − V₇) / slope, slope ≈ 59.16 mV per pH unit at 25 °C (Nernst). Assumes the electrode is calibrated and temperature is 25 °C.",
@@ -1199,7 +1232,7 @@
             "Reverse complement (5′→3′): " + (revcomp || "—") + "<br>" +
             "Approx. melting temp (Wallace rule, short oligos): Tm ≈ 2×(A+T) + 4×(G+C) = " +
             (function () { var at = clean.split("").filter(function (b) { return b === "A" || b === "T"; }).length; var gcn = clean.length - at; return (2 * at + 4 * gcn) + " °C"; })();
-        }, "dnaviewer");
+        }, "dnaviewer", "basepairing");
     }
   };
 

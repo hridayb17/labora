@@ -331,3 +331,23 @@ body[data-mode="expert"] .stage-inner.show-proc .exp-steps,body[data-mode="exper
 .gel-ladder-label{position:absolute;font-size:.7rem;color:var(--gold);transform:translateY(-4px);white-space:nowrap}
 .ins-gel-labels{position:absolute;bottom:4px;left:0;right:0;height:44px}
 .ins-gel-lane-label{position:absolute;width:15%;text-align:center;font-size:.72rem;color:var(--muted);line-height:1.3}
+
+/* ===== Molecular View 2.0 (Phase 2, part 1) =====
+   Five switchable scales, animated canvas diagrams with step-by-step
+   explanations, playback controls and live model readouts. Every
+   animation is labelled an educational schematic. */
+.mol-views{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.mol-view-btn{padding:8px 14px}
+.mol-card-active{border-color:var(--mint);box-shadow:0 0 0 2px rgba(70,232,177,.35)}
+.mol-schematic-badge{background:var(--violet);color:#0B141A}
+.mol-canvas{width:100%;max-width:560px;height:auto;display:block;background:#0B141A;border:1px solid var(--border);border-radius:10px;margin-top:10px}
+.mol-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mol-controls .mol-speed{width:auto}
+.mol-steps{margin:10px 0;padding-left:22px}
+.mol-steps li{margin:6px 0;padding:6px 8px;border-radius:8px}
+.mol-steps li:hover{background:var(--surface2)}
+.mol-step-current{background:var(--surface2);border-left:4px solid var(--mint)}
+.mol-step-now{padding:12px 14px;border-left:4px solid var(--mint);background:var(--surface2);border-radius:0 10px 10px 0}
+.mol-readout{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.mol-readout table{margin-top:8px}
+.mol-fallback{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:10px}
