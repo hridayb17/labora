@@ -18,7 +18,7 @@
   "scripts": {
     "preview": "node server.js",
     "start": "node server.js",
-    "test": "node --test tests/manuals.test.js tests/instruments.test.js tests/molview.test.js tests/exams.test.js tests/courses.test.js tests/workflow.test.js tests/concepts.test.js tests/dashboard.test.js tests/notebook.test.js tests/calendar.test.js tests/results.test.js tests/toolkit.test.js tests/phase4.test.js"
+    "test": "node --test tests/manuals.test.js tests/instruments.test.js tests/molview.test.js tests/exams.test.js tests/courses.test.js tests/workflow.test.js tests/concepts.test.js tests/dashboard.test.js tests/notebook.test.js tests/calendar.test.js tests/results.test.js tests/toolkit.test.js tests/phase4.test.js tests/phase4-radar-skills.test.js"
   },
   "version": "2.1.2"
 }

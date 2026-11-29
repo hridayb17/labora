@@ -100,6 +100,7 @@ var MODULES=[
  {name:'LaboraExams',file:'exams.js',hosts:['#exams']},
  {name:'LaboraCourses',file:'courses.js',hosts:['#courses']},
  {name:'LaboraBuilder',file:'builder.js',hosts:['#builder']},
+ {name:'LaboraRadar',file:'radar.js',hosts:['#radar']},
  {name:'LaboraWorkflow',file:'workflow.js',hosts:['#workflow','#prepare-next']},
  {name:'LaboraConcepts',file:'concepts.js',hosts:['#concepts']},
  {name:'LaboraDaily',file:'daily.js',hosts:['#daily-challenge','#concept-day','#daily-drills']},

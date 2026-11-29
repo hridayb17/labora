@@ -1306,6 +1306,7 @@
         '<label>Program <input type="text" name="program" maxlength="120" placeholder="e.g. Honours Molecular Biology &amp; Genetics" value="' + esc(p.program || '') + '"></label>' +
         '<label>University <input type="text" name="university" maxlength="120" placeholder="e.g. University of Guelph" value="' + esc(p.university || '') + '"></label>' +
         '<label>Interests <textarea name="interests" rows="3" placeholder="e.g. qPCR, CRISPR, microbiology…">' + esc(p.interests || '') + '</textarea></label>' +
+        '<label>Real physical lab experience (self-reported) <textarea name="realLabExperience" rows="3" placeholder="What you have actually done in a real lab, in your own words — e.g. course labs completed, techniques used for real, research or volunteer lab work. Labora does not verify this; it is shown as self-reported, separate from your virtual Labora activity.">' + esc(p.realLabExperience || '') + '</textarea></label>' +
         '<div class="form-actions"><button type="submit" class="btn-primary">Save profile</button></div>' +
       '</form>' +
       ((p.name || p.program || p.university || p.interests)
@@ -1315,7 +1316,8 @@
           (p.university ? '<p><strong>University:</strong> ' + esc(p.university) + '</p>' : '') +
           (p.interests ? '<p><strong>Interests:</strong> ' + esc(p.interests) + '</p>' : '') +
           '</div>'
-        : '<p class="muted">No profile saved yet.</p>');
+        : '<p class="muted">No profile saved yet.</p>')
+      + '<div id="skill-profile"></div>';
 
     var form = $('profile-form');
     if (form) form.addEventListener('submit', function (ev) {
@@ -1325,10 +1327,19 @@
         name: String(fd.get('name') || '').trim(),
         program: String(fd.get('program') || '').trim(),
         university: String(fd.get('university') || '').trim(),
-        interests: String(fd.get('interests') || '').trim()
+        interests: String(fd.get('interests') || '').trim(),
+        realLabExperience: String(fd.get('realLabExperience') || '').trim()
       };
       save(); render(); toast('Profile saved.');
     });
+
+    // Skill profile (Phase 4, part 5): rendered by skills.js when it
+    // loaded; the profile form above still works without it.
+    var skillHost = $('skill-profile');
+    if (skillHost) {
+      if (window.LaboraSkills && typeof window.LaboraSkills.renderInto === 'function') window.LaboraSkills.renderInto(skillHost);
+      else skillHost.innerHTML = '<p class="muted">Skill profile did not load (skills.js). Your profile above still saved — reload the page to try again.</p>';
+    }
   }
 
   /* ---------- master render ---------- */

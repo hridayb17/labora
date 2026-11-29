@@ -138,6 +138,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     <summary><span class="nav-group-label">More</span><span class="nav-group-caret" aria-hidden="true">▾</span></summary>
     <div class="nav-items">
       <button data-nav="more" title="More — about Labora"><span class="nav-ico" aria-hidden="true">ℹ️</span> About Labora</button>
+      <button data-nav="radar" title="Research Radar — find universities and professors to contact about undergraduate research"><span class="nav-ico" aria-hidden="true">🔎</span> Research Radar</button>
     </div>
   </details>
 </nav>
@@ -303,6 +304,8 @@ window.addEventListener('unhandledrejection', function (ev) {
   <div class="card"><h2>Manual-to-Lab</h2><p>Upload a lab manual (PDF, DOCX or TXT) and Labora extracts its objectives, equipment, steps and calculations, shows them for you to correct, then builds a virtual lab from them — with equipment from Labora's own instrument registry only. Anything Labora cannot simulate is labelled "Unsupported — conceptual explanation only", never faked as a simulation. Try it in the Manual-to-Lab section.</p><button class="btn" data-nav="manuals">Open Manual-to-Lab →</button></div>
   <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for science students — molecular &amp; cellular biology, microbiology, biochemistry, cell biology, genetics, biotechnology and organic chemistry. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
 </section>
+
+<section id="sec-radar" class="page"><h1>Research Radar</h1><p class="muted">Find universities and professors to contact about undergraduate research — Ontario and Canadian universities first. Every entry is verified; anything Labora could not verify is left out and labelled as missing. The Virtual Lab is still Labora's main job — this is a secondary directory under More.</p><div id="radar" class="stage"></div></section>
 </main>
 </div>
 <footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v2.1.2 — 2026-11-28</span></p></footer>
@@ -332,6 +335,8 @@ window.addEventListener('unhandledrejection', function (ev) {
 <script src="workflow.js?v=2.1.2" onerror="window.__laboraScriptError('workflow.js')"></script>
 <script src="concepts.js?v=2.1.2" onerror="window.__laboraScriptError('concepts.js')"></script>
 <script src="builder.js?v=2.1.2" onerror="window.__laboraScriptError('builder.js')"></script>
+<script src="radar.js?v=2.1.2" onerror="window.__laboraScriptError('radar.js')"></script>
+<script src="skills.js?v=2.1.2" onerror="window.__laboraScriptError('skills.js')"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });

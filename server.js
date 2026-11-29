@@ -537,7 +537,7 @@ const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
   'instruments.js', 'experiments.js', 'analyze.js', 'results.js', 'daily.js', 'work.js',
   'registry.js', 'manuals.js', 'exams.js', 'courses.js', 'workflow.js',
-  'concepts.js', 'builder.js',
+  'concepts.js', 'builder.js', 'radar.js', 'skills.js',
   'sitemap.xml', 'robots.txt',
 ]);
 // Vendored browser builds (copied from the npm packages listed in
