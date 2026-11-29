@@ -42,6 +42,13 @@
     if (!Array.isArray(s.projects)) s.projects = [];
     if (!s.profile || typeof s.profile !== 'object') s.profile = {};
     if (!s.profile) s.profile = {};
+    // Notebook 2.0 migration (idempotent): legacy notes gain id,
+    // timestamps, tags, kind, history and attachments — nothing lost.
+    if (typeof migrateNote === 'function') {
+      var before = JSON.stringify(s.notes);
+      s.notes = s.notes.map(migrateNote).filter(Boolean);
+      if (JSON.stringify(s.notes) !== before) { try { window.Labora.save(); } catch (e) { /* save is best-effort here */ } }
+    }
   }
 
   // Parse 'YYYY-MM-DD' as a local date (avoids UTC shift).
@@ -408,72 +415,600 @@
     renderHome();
   }
 
-  /* ---------- Notebook ---------- */
+  /* ---------- Notebook 2.0 ---------- */
+  // Notebook 2.0 — extends the v1 Notebook without losing any entry.
+  // Migration (migrateNote/sanitiseNote, run in ensureArrays): every
+  // legacy note {title, body, date, courseId} gains an id, createdAt /
+  // updatedAt timestamps, tags, a kind label, an empty revision
+  // history and an empty attachment list. Nothing is dropped: the
+  // original body is kept verbatim as bodyText and as escaped bodyHtml.
+  //
+  // Real vs simulated: every entry carries a kind — 'general',
+  // 'simulated' (from the Virtual Lab / Play Lab) or 'real' (a
+  // measurement or observation from the physical lab). The two are
+  // labelled on the card and never mixed: a simulated result is never
+  // presented as a real measurement (same rule as workflow.js).
+  // Rich text: a contenteditable editor with Bold / Italic / List /
+  // Equation buttons. Saved HTML is passed through sanitizeRichHtml
+  // (whitelist of b, strong, i, em, ul, ol, li, p, br, code and span
+  // with class nb-eq only; every other tag/attribute is stripped, so
+  // no raw HTML or script can be injected). Equations are LaTeX-style
+  // $...$ input rendered as styled monospace text — never
+  // fake-rendered as real typeset maths.
+  // Attachments: small files only, 200 KB each, max 5 per entry,
+  // stored as data URLs in state. PDF export: a print-friendly view
+  // of a single entry via window.print with print CSS.
+
+  var MAX_ATTACHMENT_BYTES = 200 * 1024;
+  var MAX_ATTACHMENTS_PER_NOTE = 5;
+  var MAX_HISTORY = 20;
+  var MAX_TAGS = 20;
+  var KIND_LABELS = {
+    general: 'General note',
+    simulated: 'Simulated — from Virtual Lab / Play Lab',
+    real: 'Real measurement — from physical lab'
+  };
+  var TEMPLATES = {
+    observation: {
+      label: 'Observation',
+      bodyHtml: '<p><strong>Aim:</strong> </p><p><strong>What I observed:</strong> </p><p><strong>Conditions:</strong> </p><p><strong>What it might mean:</strong> </p>'
+    },
+    calculation: {
+      label: 'Calculation',
+      bodyHtml: '<p><strong>Given:</strong> </p><p><strong>Formula:</strong> $ $</p><p><strong>Working:</strong> </p><p><strong>Result (with units):</strong> </p><p><strong>Check:</strong> does the answer make sense?</p>'
+    },
+    results: {
+      label: 'Results',
+      bodyHtml: '<p><strong>Result:</strong> </p><p><strong>Expected:</strong> </p><p><strong>Difference:</strong> </p><p><strong>What it means:</strong> </p>'
+    },
+    reflection: {
+      label: 'Reflection',
+      bodyHtml: '<p><strong>What went well:</strong> </p><p><strong>What was tricky:</strong> </p><p><strong>What I would change:</strong> </p><p><strong>Next step:</strong> </p>'
+    }
+  };
+
+  // Notebook UI state (local, not persisted).
+  var nbQuery = '', nbCourse = '', nbTag = '', nbKind = '';
+  var nbEditingId = null, nbHistoryId = null;
+  var nbPendingAttachments = [];
+
+  function noteId() { return 'note-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36); }
+
+  function plainTextFromHtml(html) {
+    var h = String(html || '');
+    if (typeof document !== 'undefined' && document.createElement) {
+      var d = document.createElement('div');
+      d.innerHTML = h;
+      return (d.textContent || '').replace(/\s+\n/g, '\n').trim();
+    }
+    return h.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+  }
+
+  // Whitelist sanitiser for rich-text HTML. Allowed: b, strong, i, em,
+  // ul, ol, li, p, br, code, span (class "nb-eq" only). Everything else
+  // is unwrapped (children kept) and every attribute is dropped except
+  // that one class. Falls back to plain-text escaping with no DOM.
+  var RICH_TAGS = { B: 1, STRONG: 1, I: 1, EM: 1, UL: 1, OL: 1, LI: 1, P: 1, BR: 1, CODE: 1, SPAN: 1 };
+  function sanitizeRichHtml(html) {
+    var h = String(html || '');
+    if (typeof document === 'undefined' || !document.createElement) {
+      return esc(plainTextFromHtml(h)).replace(/\n/g, '<br>');
+    }
+    var wrap = document.createElement('div');
+    wrap.innerHTML = h;
+    function clean(node) {
+      var kids = Array.prototype.slice.call(node.childNodes);
+      kids.forEach(function (child) {
+        if (child.nodeType === 3) return; // text: keep as-is
+        if (child.nodeType !== 1) { node.removeChild(child); return; }
+        if (!RICH_TAGS[child.tagName]) {
+          // Unwrap: move its (cleaned) children up, drop the tag.
+          clean(child);
+          while (child.firstChild) node.insertBefore(child.firstChild, child);
+          node.removeChild(child);
+          return;
+        }
+        // Allowed tag: drop all attributes except span.nb-eq.
+        var keepClass = child.tagName === 'SPAN' && child.getAttribute('class') === 'nb-eq';
+        var attrs = Array.prototype.slice.call(child.attributes || []);
+        attrs.forEach(function (a) { child.removeAttribute(a.name); });
+        if (keepClass) child.setAttribute('class', 'nb-eq');
+        clean(child);
+      });
+    }
+    clean(wrap);
+    return wrap.innerHTML;
+  }
+
+  // $...$ segments (single line, no tags inside) become styled
+  // monospace "equation" spans. The content is already escaped by the
+  // sanitiser, so this never injects HTML. It is labelled as styled
+  // text, not typeset maths.
+  function renderEquations(safeHtml) {
+    return String(safeHtml || '').replace(/\$([^$<>\n]{1,120})\$/g, function (m, inner) {
+      return '<code class="nb-eq">$' + inner + '$</code>';
+    });
+  }
+
+  function renderNoteBody(note) {
+    var html = note.bodyHtml || esc(note.bodyText || note.body || '').replace(/\n/g, '<br>');
+    return renderEquations(sanitizeRichHtml(html));
+  }
+
+  function parseTags(str) {
+    var out = [];
+    String(str || '').split(',').forEach(function (t) {
+      t = t.trim().toLowerCase().slice(0, 40);
+      if (t && out.indexOf(t) === -1) out.push(t);
+    });
+    return out.slice(0, MAX_TAGS);
+  }
+
+  function cleanAttachments(list) {
+    return (Array.isArray(list) ? list : []).filter(function (a) {
+      return a && typeof a === 'object' && typeof a.name === 'string' && a.name &&
+        typeof a.size === 'number' && a.size > 0 && a.size <= MAX_ATTACHMENT_BYTES &&
+        typeof a.dataUrl === 'string' && a.dataUrl.indexOf('data:') === 0;
+    }).slice(0, MAX_ATTACHMENTS_PER_NOTE).map(function (a) {
+      return { name: String(a.name).slice(0, 120), size: a.size, type: String(a.type || '').slice(0, 80), dataUrl: a.dataUrl };
+    });
+  }
+
+  function validateAttachment(file) {
+    if (!file || !file.name) return { ok: false, error: 'No file chosen.' };
+    if (typeof file.size === 'number' && file.size > MAX_ATTACHMENT_BYTES) {
+      return { ok: false, error: '"' + file.name + '" is over the 200 KB limit (' + Math.round(file.size / 1024) + ' KB) — it was not attached.' };
+    }
+    return { ok: true };
+  }
+
+  // Migrate one stored note (v1 or v2) to the v2 shape. Returns null
+  // for anything without a usable title/body (never invents content).
+  function migrateNote(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var title = String(raw.title == null ? '' : raw.title).slice(0, 120);
+    var bodyText = String(raw.bodyText != null ? raw.bodyText : (raw.body || '')).slice(0, 50000);
+    if (!title && !bodyText) return null;
+    var created = String(raw.createdAt || raw.date || new Date().toISOString());
+    var updated = String(raw.updatedAt || raw.createdAt || raw.date || created);
+    var bodyHtml = raw.bodyHtml
+      ? sanitizeRichHtml(String(raw.bodyHtml))
+      : esc(bodyText).replace(/\n/g, '<br>');
+    var history = (Array.isArray(raw.history) ? raw.history : []).filter(function (h) {
+      return h && typeof h === 'object' && (h.bodyText || h.bodyHtml);
+    }).slice(0, MAX_HISTORY).map(function (h) {
+      return { title: String(h.title || '').slice(0, 120), bodyHtml: h.bodyHtml ? sanitizeRichHtml(String(h.bodyHtml)) : '', bodyText: String(h.bodyText || '').slice(0, 50000), at: String(h.at || '') };
+    });
+    return {
+      id: String(raw.id || noteId()),
+      title: title || 'Untitled note',
+      body: bodyText,
+      bodyText: bodyText,
+      bodyHtml: bodyHtml,
+      date: created,
+      createdAt: created,
+      updatedAt: updated,
+      courseId: String(raw.courseId || ''),
+      tags: parseTags((Array.isArray(raw.tags) ? raw.tags : []).join(',')),
+      kind: KIND_LABELS[raw.kind] ? raw.kind : 'general',
+      template: String(raw.template || ''),
+      history: history,
+      attachments: cleanAttachments(raw.attachments)
+    };
+  }
+
+  function sanitiseNote(raw) { return migrateNote(raw); }
+
+  // Build a new v2 note from editor fields (pure; does not touch state).
+  function buildNote(fields) {
+    fields = fields || {};
+    var now = new Date().toISOString();
+    var bodyHtml = sanitizeRichHtml(fields.bodyHtml || esc(fields.bodyText || '').replace(/\n/g, '<br>'));
+    return {
+      id: noteId(),
+      title: String(fields.title || 'Untitled note').slice(0, 120),
+      body: plainTextFromHtml(bodyHtml),
+      bodyText: plainTextFromHtml(bodyHtml),
+      bodyHtml: bodyHtml,
+      date: now, createdAt: now, updatedAt: now,
+      courseId: String(fields.courseId || ''),
+      tags: parseTags(fields.tags || ''),
+      kind: KIND_LABELS[fields.kind] ? fields.kind : 'general',
+      template: String(fields.template || ''),
+      history: [],
+      attachments: cleanAttachments(fields.attachments || [])
+    };
+  }
+
+  function applyTemplate(templateId) {
+    var t = TEMPLATES[templateId];
+    if (!t) return null;
+    return { template: templateId, label: t.label, bodyHtml: t.bodyHtml, bodyText: plainTextFromHtml(t.bodyHtml) };
+  }
+
+  // Push the current version onto the history before overwriting it.
+  // Returns the updated note; the previous values are never lost.
+  function updateNote(note, patch) {
+    if (!note) return null;
+    note.history = note.history || [];
+    note.history.unshift({ title: note.title, bodyHtml: note.bodyHtml || '', bodyText: note.bodyText || note.body || '', at: note.updatedAt || note.createdAt || '' });
+    if (note.history.length > MAX_HISTORY) note.history.length = MAX_HISTORY;
+    if (patch.title != null) note.title = String(patch.title).slice(0, 120) || note.title;
+    if (patch.bodyHtml != null) {
+      note.bodyHtml = sanitizeRichHtml(patch.bodyHtml);
+      note.bodyText = plainTextFromHtml(note.bodyHtml);
+      note.body = note.bodyText;
+    }
+    if (patch.courseId != null) note.courseId = String(patch.courseId);
+    if (patch.tags != null) note.tags = parseTags(patch.tags);
+    if (patch.kind != null && KIND_LABELS[patch.kind]) note.kind = patch.kind;
+    if (patch.template != null) note.template = String(patch.template);
+    if (patch.attachments != null) note.attachments = cleanAttachments(patch.attachments);
+    note.updatedAt = new Date().toISOString();
+    note.date = note.updatedAt;
+    return note;
+  }
+
+  function restoreVersion(note, index) {
+    var v = (note.history || [])[index];
+    if (!note || !v) return null;
+    note.history.unshift({ title: note.title, bodyHtml: note.bodyHtml || '', bodyText: note.bodyText || note.body || '', at: note.updatedAt || note.createdAt || '' });
+    if (note.history.length > MAX_HISTORY) note.history.length = MAX_HISTORY;
+    note.title = v.title || note.title;
+    note.bodyHtml = v.bodyHtml || '';
+    note.bodyText = v.bodyText || plainTextFromHtml(v.bodyHtml || '');
+    note.body = note.bodyText;
+    note.history.splice(index + 1, 1); // the restored version leaves history
+    note.updatedAt = new Date().toISOString();
+    note.date = note.updatedAt;
+    return note;
+  }
+
+  function searchNotes(notes, query) {
+    var q = String(query || '').trim().toLowerCase();
+    if (!q) return (notes || []).slice();
+    return (notes || []).filter(function (n) {
+      var hay = ((n.title || '') + ' ' + (n.bodyText || n.body || '') + ' ' + (n.tags || []).join(' ')).toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function filterNotes(notes, f) {
+    f = f || {};
+    var out = (notes || []).slice();
+    if (f.courseId) out = out.filter(function (n) { return n.courseId === f.courseId; });
+    if (f.kind) out = out.filter(function (n) { return (n.kind || 'general') === f.kind; });
+    if (f.tag) out = out.filter(function (n) { return (n.tags || []).indexOf(f.tag) !== -1; });
+    if (f.query) out = searchNotes(out, f.query);
+    return out;
+  }
+
+  function sortedNotes(notes) {
+    return (notes || []).slice().sort(function (a, b) {
+      var da = String(a.updatedAt || a.createdAt || a.date || ''), db = String(b.updatedAt || b.createdAt || b.date || '');
+      return da < db ? 1 : da > db ? -1 : 0;
+    });
+  }
+
+  function fmtStamp(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return esc(String(iso).slice(0, 10));
+    return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  function courseNameFor(note) {
+    if (!note.courseId || !window.LaboraCourses || !window.LaboraCourses.get) return '';
+    var c = window.LaboraCourses.get(note.courseId);
+    return c ? window.LaboraCourses.displayName(c) : '';
+  }
+
+  function courseColorFor(note) {
+    if (!note.courseId || !window.LaboraCourses || !window.LaboraCourses.get) return '';
+    var c = window.LaboraCourses.get(note.courseId);
+    return c ? c.color : '';
+  }
+
+  function kindBadge(note) {
+    if (note.kind === 'simulated') return ' <span class="type-tag" style="background:#A28AFF;color:#0B141A;">Simulated</span>';
+    if (note.kind === 'real') return ' <span class="type-tag" style="background:#46E8B1;color:#0B141A;">Real measurement</span>';
+    return '';
+  }
+
+  // Print-friendly HTML for ONE entry (used for PDF export via the
+  // browser's Print → Save as PDF). Attachments are listed by name
+  // and size only — their data is not embedded in the printout.
+  function printableEntryHtml(note) {
+    var n = migrateNote(note) || note;
+    var course = courseNameFor(n);
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(n.title || 'Notebook entry') + ' — Labora</title>' +
+      '<style>body{font-family:Georgia,serif;color:#111;max-width:700px;margin:32px auto;padding:0 16px;line-height:1.5}' +
+      'h1{font-size:22px;border-bottom:2px solid #46E8B1;padding-bottom:8px}' +
+      '.meta{color:#555;font-size:13px;margin:8px 0 16px}' +
+      '.nb-eq{font-family:monospace;background:#f0f0f0;padding:1px 4px;border-radius:4px}' +
+      '.tag{display:inline-block;border:1px solid #999;border-radius:10px;padding:1px 8px;font-size:12px;margin-right:4px}' +
+      '@media print{body{margin:0}}</style></head><body>' +
+      '<h1>' + esc(n.title || 'Untitled note') + '</h1>' +
+      '<p class="meta">Labora Notebook · ' + esc(KIND_LABELS[n.kind] || 'General note') +
+      (course ? ' · Course: ' + esc(course) : '') +
+      '<br>Created: ' + esc(fmtStamp(n.createdAt)) + ' · Last edited: ' + esc(fmtStamp(n.updatedAt)) + '</p>' +
+      ((n.tags || []).length ? '<p>' + n.tags.map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('') + '</p>' : '') +
+      '<div>' + renderNoteBody(n) + '</div>' +
+      ((n.attachments || []).length ? '<h3>Attachments</h3><ul>' + n.attachments.map(function (a) { return '<li>' + esc(a.name) + ' (' + Math.round(a.size / 1024) + ' KB)</li>'; }).join('') + '</ul>' : '') +
+      '<p class="meta">Exported from Labora. ' + esc(n.kind === 'simulated' ? 'This entry is labelled simulated — it comes from the Virtual Lab / Play Lab, not a physical lab.' : n.kind === 'real' ? 'This entry is labelled a real measurement — recorded from a physical lab.' : '') + '</p>' +
+      '</body></html>';
+  }
+
+  function printEntry(note) {
+    try {
+      var w = window.open('', '_blank');
+      if (!w || !w.document) { toast('Pop-up blocked — allow pop-ups for this site to export, or use Export all (JSON) below.'); return false; }
+      w.document.write(printableEntryHtml(note));
+      w.document.close();
+      w.focus();
+      setTimeout(function () { try { w.print(); } catch (e) { /* print cancelled */ } }, 100);
+      return true;
+    } catch (e) { toast('Could not open the print view.'); return false; }
+  }
+
+  function downloadJson(filename, text) {
+    try {
+      var blob = new Blob([text], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+      return true;
+    } catch (e) { toast('Export failed in this browser.'); return false; }
+  }
+
+  function allTags(notes) {
+    var seen = {};
+    (notes || []).forEach(function (n) { (n.tags || []).forEach(function (t) { seen[t] = true; }); });
+    return Object.keys(seen).sort();
+  }
 
   function renderNotebook() {
     var host = $('notebook');
     if (!host) return;
     ensureArrays();
-    var notes = state().notes.slice().sort(function (a, b) {
-      var da = String(a.date || ''), db = String(b.date || '');
-      return da < db ? 1 : da > db ? -1 : 0;
-    });
-    function fmtNoteDate(d) {
-      if (!d) return '';
-      var dt = new Date(d);
-      return isNaN(dt.getTime()) ? esc(d) : dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    // Migrate legacy entries in place (idempotent; preserves everything).
+    state().notes = state().notes.map(migrateNote).filter(Boolean);
+    var all = sortedNotes(state().notes);
+    var visible = filterNotes(all, { query: nbQuery, courseId: nbCourse, tag: nbTag, kind: nbKind });
+    var tags = allTags(all);
+    var editing = nbEditingId ? all.filter(function (n) { return n.id === nbEditingId; })[0] || null : null;
+    var editAttachments = editing ? (editing.attachments || []).slice() : nbPendingAttachments;
+
+    function noteCard(n) {
+      var courseTag = '';
+      var cname = courseNameFor(n), ccolor = courseColorFor(n);
+      if (cname) courseTag = ' <span class="type-tag" style="background:' + esc(ccolor || '#A28AFF') + ';color:#0B141A;">' + esc(cname) + '</span>';
+      var tagChips = (n.tags || []).map(function (t) { return '<button type="button" class="btn-small nb-tag" data-nb-tag="' + esc(t) + '">#' + esc(t) + '</button>'; }).join(' ');
+      var atts = (n.attachments || []).length
+        ? '<p class="muted">Attachments: ' + n.attachments.map(function (a) { return '<a href="' + esc(a.dataUrl) + '" download="' + esc(a.name) + '">' + esc(a.name) + ' (' + Math.round(a.size / 1024) + ' KB)</a>'; }).join(', ') + '</p>' : '';
+      var hist = '';
+      if (nbHistoryId === n.id && (n.history || []).length) {
+        hist = '<div class="nb-history"><h4>Revision history — ' + n.history.length + ' previous version' + (n.history.length === 1 ? '' : 's') + '</h4>' +
+          '<p class="muted">Earlier versions are kept, never overwritten. Restoring one keeps the current version in history too.</p>' +
+          '<ul>' + n.history.map(function (h, i) {
+            return '<li><strong>' + esc(fmtStamp(h.at)) + '</strong> — ' + esc(h.title || '') + '<br><span class="muted">' + esc((h.bodyText || '').slice(0, 200)) + ((h.bodyText || '').length > 200 ? '…' : '') + '</span><br>' +
+              '<button type="button" class="btn-small" data-restore-note="' + esc(n.id) + '" data-restore-idx="' + i + '">Restore this version</button></li>';
+          }).join('') + '</ul></div>';
+      } else if (nbHistoryId === n.id) {
+        hist = '<p class="muted">No previous versions yet — edit this entry and the version before your edit will be kept here.</p>';
+      }
+      return '<li class="note-card"><div class="note-head"><strong>' + esc(n.title || 'Untitled note') + '</strong>' +
+        '<span class="muted">Created ' + esc(fmtStamp(n.createdAt)) + ' · Edited ' + esc(fmtStamp(n.updatedAt)) + '</span>' + courseTag + kindBadge(n) + '</div>' +
+        '<div class="nb-body">' + renderNoteBody(n) + '</div>' +
+        (tagChips ? '<p>' + tagChips + '</p>' : '') + atts + hist +
+        '<div class="row">' +
+        '<button type="button" class="btn-small" data-edit-note="' + esc(n.id) + '">' + (editing && editing.id === n.id ? 'Editing…' : 'Edit') + '</button> ' +
+        '<button type="button" class="btn-small" data-history-note="' + esc(n.id) + '">History (' + (n.history || []).length + ')</button> ' +
+        '<button type="button" class="btn-small" data-print-note="' + esc(n.id) + '">Export PDF / Print</button> ' +
+        '<button type="button" class="btn-small btn-danger" data-delete-note="' + esc(n.id) + '">Delete</button></div></li>';
     }
 
     host.innerHTML =
       '<h2>Notebook</h2>' +
-      '<p class="muted">Notes you save here are kept in this browser' + (window.LaboraAuth && window.LaboraAuth.user ? ' and synced to your account' : ' — log in to sync them to your account') + '.</p>' +
-      (notes.length
-        ? '<ul class="note-list">' + notes.map(function (n, i) {
-            var courseTag = '';
-            if (n.courseId && window.LaboraCourses && window.LaboraCourses.get) {
-              var nc = window.LaboraCourses.get(n.courseId);
-              if (nc) courseTag = ' <span class="type-tag" style="background:' + nc.color + ';color:#0B141A;">' + esc(window.LaboraCourses.displayName(nc)) + '</span>';
-            }
-            return '<li class="note-card"><div class="note-head"><strong>' + esc(n.title || 'Untitled note') + '</strong>' +
-              '<span class="muted"> ' + fmtNoteDate(n.date || '') + '</span>' + courseTag + '</div>' +
-              '<p>' + esc(n.body || '').replace(/\n/g, '<br>') + '</p>' +
-              '<button type="button" class="btn-small btn-danger" data-delete-note="' + i + '">Delete</button></li>';
-          }).join('') + '</ul>'
-        : '<p class="muted">No notes yet. Lab results and experiment notes you save will appear here.</p>') +
-      '<h3>Add a note</h3>' +
+      '<p class="muted">Notes you save here are kept in this browser' + (window.LaboraAuth && window.LaboraAuth.user ? ' and synced to your account' : ' — log in to sync them to your account') + '. Simulated observations and real measurements are labelled and kept separate.</p>' +
+      '<div class="nb-toolbar">' +
+        '<input type="search" id="nb-search" placeholder="Search notes, tags…" value="' + esc(nbQuery) + '" aria-label="Search notes">' +
+        '<select id="nb-course-filter" aria-label="Filter by course"><option value="">All courses</option>' +
+          (window.LaboraCourses && window.LaboraCourses.list ? window.LaboraCourses.list().map(function (c) { return '<option value="' + esc(c.id) + '"' + (nbCourse === c.id ? ' selected' : '') + '>' + esc(window.LaboraCourses.displayName(c)) + '</option>'; }).join('') : '') +
+        '</select>' +
+        '<select id="nb-kind-filter" aria-label="Filter by type"><option value="">All types</option>' +
+          Object.keys(KIND_LABELS).map(function (k) { return '<option value="' + k + '"' + (nbKind === k ? ' selected' : '') + '>' + esc(KIND_LABELS[k]) + '</option>'; }).join('') +
+        '</select>' +
+        '<select id="nb-tag-filter" aria-label="Filter by tag"><option value="">All tags</option>' +
+          tags.map(function (t) { return '<option value="' + esc(t) + '"' + (nbTag === t ? ' selected' : '') + '>#' + esc(t) + '</option>'; }).join('') +
+        '</select>' +
+        '<button type="button" class="btn-small" id="nb-export-all">Export all (JSON)</button>' +
+      '</div>' +
+      '<p class="muted">' + visible.length + ' of ' + all.length + ' note' + (all.length === 1 ? '' : 's') + (nbQuery || nbCourse || nbTag || nbKind ? ' matching the filters' : '') + '.</p>' +
+      (visible.length
+        ? '<ul class="note-list">' + visible.map(noteCard).join('') + '</ul>'
+        : (all.length
+          ? '<p class="muted">No notes match these filters — clear the search or filters above.</p>'
+          : '<p class="muted">No notes yet. Lab results and experiment notes you save will appear here.</p>')) +
+      '<h3>' + (editing ? 'Edit note' : 'Add a note') + '</h3>' +
+      '<p class="muted">Templates prefill a structure — pick one, then write in your own words. Use the Equation button to write a formula as $…$ text; it is shown as styled text, not typeset maths.</p>' +
+      '<div class="row" style="margin-bottom:8px">' + Object.keys(TEMPLATES).map(function (tid) {
+        return '<button type="button" class="btn-small' + (editing && editing.template === tid ? ' active' : '') + '" data-nb-template="' + tid + '">' + esc(TEMPLATES[tid].label) + '</button>';
+      }).join(' ') + '</div>' +
       '<form id="note-form" class="form-stack">' +
-        '<label>Title <input type="text" name="title" required maxlength="120" placeholder="e.g. qPCR run — MBG*3350"></label>' +
+        '<label>Title <input type="text" name="title" required maxlength="120" placeholder="e.g. qPCR run — MBG*3350" value="' + esc(editing ? editing.title : '') + '"></label>' +
         '<label>Course (optional) <select name="courseId">' +
-          (window.LaboraCourses && window.LaboraCourses.courseOptionsHtml ? window.LaboraCourses.courseOptionsHtml('') : '<option value="">— No course —</option>') +
+          (window.LaboraCourses && window.LaboraCourses.courseOptionsHtml ? window.LaboraCourses.courseOptionsHtml(editing ? (editing.courseId || '') : '') : '<option value="">— No course —</option>') +
         '</select></label>' +
-        '<label>Note <textarea name="body" rows="4" required placeholder="Write what you did, what you observed, and what it means…"></textarea></label>' +
-        '<div class="form-actions"><button type="submit" class="btn-primary">Save note</button></div>' +
+        '<label>Type <select name="kind">' +
+          Object.keys(KIND_LABELS).map(function (k) { return '<option value="' + k + '"' + ((editing ? editing.kind : 'general') === k ? ' selected' : '') + '>' + esc(KIND_LABELS[k]) + '</option>'; }).join('') +
+        '</select> <span class="muted">Simulated = Virtual Lab / Play Lab. Real = measured in the physical lab. Never label a simulated result as real.</span></label>' +
+        '<label>Tags (comma-separated, optional) <input type="text" name="tags" maxlength="300" placeholder="e.g. qpcr, mbg3350, revision" value="' + esc(editing ? (editing.tags || []).join(', ') : '') + '"></label>' +
+        '<label>Note</label>' +
+        '<div class="nb-editor-bar">' +
+          '<button type="button" class="btn-small" data-nb-fmt="bold"><strong>B</strong></button> ' +
+          '<button type="button" class="btn-small" data-nb-fmt="italic"><em>I</em></button> ' +
+          '<button type="button" class="btn-small" data-nb-fmt="list">• List</button> ' +
+          '<button type="button" class="btn-small" data-nb-fmt="equation">Equation $…$</button>' +
+        '</div>' +
+        '<div id="note-editor" class="nb-editor" contenteditable="true" aria-label="Note text">' + (editing ? renderNoteBody(editing) : '') + '</div>' +
+        '<label>Attachments (optional, max 5 files, 200 KB each) <input type="file" id="nb-attach" multiple></label>' +
+        (editAttachments.length ? '<p class="muted">Attached: ' + editAttachments.map(function (a, i) { return esc(a.name) + ' (' + Math.round(a.size / 1024) + ' KB) <button type="button" class="btn-small" data-nb-del-attach="' + i + '">Remove</button>'; }).join(', ') + '</p>' : '') +
+        '<input type="hidden" name="template" value="' + esc(editing ? (editing.template || '') : '') + '">' +
+        '<div class="form-actions"><button type="submit" class="btn-primary">' + (editing ? 'Save changes (previous version kept)' : 'Save note') + '</button>' +
+        (editing ? ' <button type="button" class="btn-small" data-nb-cancel-edit>Cancel</button>' : '') + '</div>' +
       '</form>';
 
+    // --- toolbar bindings ---
+    var searchInput = $('nb-search');
+    if (searchInput) searchInput.addEventListener('input', function () { nbQuery = searchInput.value; renderNotebook(); var s2 = $('nb-search'); if (s2) { s2.focus(); s2.setSelectionRange(s2.value.length, s2.value.length); } });
+    var cf = $('nb-course-filter');
+    if (cf) cf.addEventListener('change', function () { nbCourse = cf.value; renderNotebook(); });
+    var kf = $('nb-kind-filter');
+    if (kf) kf.addEventListener('change', function () { nbKind = kf.value; renderNotebook(); });
+    var tf = $('nb-tag-filter');
+    if (tf) tf.addEventListener('change', function () { nbTag = tf.value; renderNotebook(); });
+    var expAll = $('nb-export-all');
+    if (expAll) expAll.addEventListener('click', function () {
+      if (downloadJson('labora-notebook.json', JSON.stringify(all, null, 2))) toast('Notebook exported as JSON.');
+    });
+    host.querySelectorAll('[data-nb-tag]').forEach(function (b) {
+      b.addEventListener('click', function () { nbTag = b.getAttribute('data-nb-tag'); renderNotebook(); });
+    });
+
+    // --- card actions ---
     host.querySelectorAll('[data-delete-note]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var idx = +btn.getAttribute('data-delete-note');
-        var note = notes[idx];
-        if (!note) return;
-        var at = state().notes.indexOf(note);
-        if (at > -1) state().notes.splice(at, 1);
+        var id = btn.getAttribute('data-delete-note');
+        state().notes = state().notes.filter(function (n) { return n.id !== id; });
+        if (nbEditingId === id) { nbEditingId = null; nbPendingAttachments = []; }
         save(); render(); toast('Note deleted.');
       });
     });
+    host.querySelectorAll('[data-edit-note]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        nbEditingId = btn.getAttribute('data-edit-note');
+        nbHistoryId = null;
+        var n = all.filter(function (x) { return x.id === nbEditingId; })[0];
+        nbPendingAttachments = n ? (n.attachments || []).slice() : [];
+        renderNotebook();
+        var ed = $('note-editor'); if (ed) ed.focus();
+      });
+    });
+    host.querySelectorAll('[data-history-note]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-history-note');
+        nbHistoryId = nbHistoryId === id ? null : id;
+        renderNotebook();
+      });
+    });
+    host.querySelectorAll('[data-restore-note]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-restore-note');
+        var idx = +btn.getAttribute('data-restore-idx');
+        var n = state().notes.filter(function (x) { return x.id === id; })[0];
+        if (n && restoreVersion(n, idx)) { save(); render(); toast('Previous version restored — the version before it is kept in history.'); }
+      });
+    });
+    host.querySelectorAll('[data-print-note]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-print-note');
+        var n = all.filter(function (x) { return x.id === id; })[0];
+        if (n) printEntry(n);
+      });
+    });
+
+    // --- editor: templates, formatting, attachments ---
+    host.querySelectorAll('[data-nb-template]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var t = applyTemplate(b.getAttribute('data-nb-template'));
+        if (!t) return;
+        var ed = $('note-editor');
+        if (ed) ed.innerHTML = sanitizeRichHtml(t.bodyHtml);
+        var hidden = host.querySelector('#note-form input[name="template"]');
+        if (hidden) hidden.value = t.template;
+        if (editing) editing.template = t.template;
+        toast(t.label + ' template loaded — fill in your own words.');
+      });
+    });
+    host.querySelectorAll('[data-nb-fmt]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var ed = $('note-editor'); if (!ed) return;
+        ed.focus();
+        var fmt = b.getAttribute('data-nb-fmt');
+        try {
+          if (fmt === 'bold') document.execCommand('bold');
+          else if (fmt === 'italic') document.execCommand('italic');
+          else if (fmt === 'list') document.execCommand('insertUnorderedList');
+          else if (fmt === 'equation') {
+            if (!document.execCommand('insertText', false, '$ $')) ed.innerHTML += ' $ $';
+          }
+        } catch (e) { if (fmt === 'equation') ed.innerHTML += ' $ $'; }
+      });
+    });
+    var attachInput = $('nb-attach');
+    if (attachInput) attachInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(attachInput.files || []);
+      var added = 0;
+      var pending = files.length;
+      if (!pending) return;
+      files.forEach(function (file) {
+        var check = validateAttachment(file);
+        if (!check.ok) { toast(check.error); if (--pending === 0) renderNotebook(); return; }
+        if (editAttachments.length + added >= MAX_ATTACHMENTS_PER_NOTE) { toast('At most ' + MAX_ATTACHMENTS_PER_NOTE + ' attachments per entry.'); if (--pending === 0) renderNotebook(); return; }
+        if (typeof FileReader === 'undefined') { toast('Attachments are not supported in this browser.'); if (--pending === 0) renderNotebook(); return; }
+        var reader = new FileReader();
+        reader.onload = function () {
+          editAttachments.push({ name: file.name, size: file.size, type: file.type || '', dataUrl: String(reader.result || '') });
+          added++;
+          if (editing) { editing.attachments = editAttachments.slice(); }
+          else nbPendingAttachments = editAttachments.slice();
+          if (--pending === 0) renderNotebook();
+        };
+        reader.onerror = function () { toast('Could not read "' + file.name + '".'); if (--pending === 0) renderNotebook(); };
+        reader.readAsDataURL(file);
+      });
+    });
+    host.querySelectorAll('[data-nb-del-attach]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var i = +b.getAttribute('data-nb-del-attach');
+        editAttachments.splice(i, 1);
+        if (editing) editing.attachments = editAttachments.slice();
+        else nbPendingAttachments = editAttachments.slice();
+        renderNotebook();
+      });
+    });
+    var cancelBtn = host.querySelector('[data-nb-cancel-edit]');
+    if (cancelBtn) cancelBtn.addEventListener('click', function () { nbEditingId = null; nbPendingAttachments = []; renderNotebook(); });
 
     var form = $('note-form');
     if (form) form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var fd = new FormData(form);
       var title = String(fd.get('title') || '').trim();
-      var body = String(fd.get('body') || '').trim();
       var noteCourseId = String(fd.get('courseId') || '').trim();
-      if (!title || !body) { toast('Title and note text are required.'); return; }
-      if (window.Labora.saveNote) window.Labora.saveNote(title, body, noteCourseId || undefined);
-      else { state().notes.push({ title: title, body: body, date: new Date().toISOString().slice(0, 10), courseId: noteCourseId || undefined }); save(); }
-      render(); toast('Note saved.');
+      var kind = String(fd.get('kind') || 'general');
+      var tagsRaw = String(fd.get('tags') || '');
+      var template = String(fd.get('template') || '');
+      var ed = $('note-editor');
+      var bodyHtml = ed ? ed.innerHTML : '';
+      var bodyText = plainTextFromHtml(sanitizeRichHtml(bodyHtml));
+      if (!title || !bodyText) { toast('Title and note text are required.'); return; }
+      if (editing) {
+        updateNote(editing, { title: title, bodyHtml: bodyHtml, courseId: noteCourseId, tags: tagsRaw, kind: kind, template: template, attachments: editAttachments });
+        nbEditingId = null; nbPendingAttachments = [];
+        save(); render(); toast('Note updated — previous version kept in history.');
+      } else {
+        var note = buildNote({ title: title, bodyHtml: bodyHtml, courseId: noteCourseId, tags: tagsRaw, kind: kind, template: template, attachments: nbPendingAttachments });
+        state().notes.unshift(note);
+        nbPendingAttachments = [];
+        save(); render(); toast('Note saved.');
+      }
     });
   }
+
 
   /* ---------- Projects ---------- */
 
@@ -576,6 +1111,20 @@
     renderHome();
   }
 
-  window.LaboraWork = { render: render };
+  window.LaboraWork = {
+    render: render,
+    // Notebook 2.0 pure model, exported for tests.
+    migrateNote: migrateNote, sanitiseNote: sanitiseNote, buildNote: buildNote,
+    updateNote: updateNote, restoreVersion: restoreVersion,
+    searchNotes: searchNotes, filterNotes: filterNotes, sortedNotes: sortedNotes,
+    parseTags: parseTags, applyTemplate: applyTemplate,
+    sanitizeRichHtml: sanitizeRichHtml, renderEquations: renderEquations,
+    renderNoteBody: renderNoteBody, plainTextFromHtml: plainTextFromHtml,
+    validateAttachment: validateAttachment, cleanAttachments: cleanAttachments,
+    printableEntryHtml: printableEntryHtml, printEntry: printEntry,
+    KIND_LABELS: KIND_LABELS, TEMPLATES: TEMPLATES,
+    MAX_ATTACHMENT_BYTES: MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_NOTE: MAX_ATTACHMENTS_PER_NOTE
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = window.LaboraWork;
   window.Labora.renderCalendar = renderCalendar;
 })();

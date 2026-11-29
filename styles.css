@@ -572,3 +572,16 @@ svg text{font-family:Inter,system-ui,sans-serif}
   *,*::before,*::after{animation:none!important;transition:none!important}
   .mol-orb,.labai-node{animation:none!important}
 }
+
+/* ---- Notebook 2.0 ---- */
+.nb-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.nb-toolbar input[type="search"]{flex:1 1 180px}
+.nb-editor{border:1px solid var(--border);border-radius:10px;padding:10px;min-height:120px;background:var(--surface)}
+.nb-editor:focus{outline:3px solid var(--gold);outline-offset:1px}
+.nb-editor-bar{margin:4px 0}
+.nb-eq{font-family:ui-monospace,Menlo,Consolas,monospace;background:rgba(162,138,255,.16);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:.92em}
+.nb-tag{margin:2px}
+.nb-body p{margin:6px 0}
+.nb-history{border-top:1px solid var(--border);margin-top:10px;padding-top:8px}
+.nb-history ul{list-style:none;padding:0;display:grid;gap:10px}
+.nb-history li{border:1px solid var(--border);border-radius:8px;padding:8px}

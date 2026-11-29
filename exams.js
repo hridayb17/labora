@@ -1281,6 +1281,9 @@
     var entry = { date: new Date().toISOString(), mode: ui.mode, title: a.title, sourceDoc: a.sourceDoc,
       score: result.score, max: result.max, pct: result.pct, timedOut: !!timedOut, minutes: mins,
       courseId: examCourseId, xp: 0,
+      // Per-topic breakdown, kept so the Home dashboard can derive weak
+      // topics (<60%) from recorded attempts only — never from guesses.
+      byTopic: result.byTopic, weakTopics: weakTopics,
       missedConcepts: result.perQuestion.filter(function (e) { return e.scored !== false && !e.correct; }).map(function (e) { return e.concept; }) };
     history().unshift(entry);
     if (history().length > 20) history().length = 20;
