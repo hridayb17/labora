@@ -41,9 +41,11 @@ This is **v1.1, with a real account system and a small Node backend**
 
 ## What is NOT in v1.1
 
-- **No Lab AI / Manual-to-Lab AI.** Those features say "coming soon" in the
-  app. They need an AI API key and will be added after launch, rather than
-  faked. No AI key is needed for v1.1.
+- **No Lab AI.** It says "coming soon" in the app. It needs an AI API key
+  and will be added after launch, rather than faked. Manual-to-Lab is live
+  (Phase 1): it is rule-based, not AI — it extracts structure from an
+  uploaded manual (PDF/DOCX/TXT) and builds a virtual lab from Labora's
+  instrument registry only. No AI key is needed for it.
 
 ## Local preview
 

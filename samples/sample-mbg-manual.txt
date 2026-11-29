@@ -1,0 +1,87 @@
+MBG*3350 — Laboratory 4: Genomic DNA Extraction and Quality Assessment
+
+Course: MBG*3350 — Molecular Biology
+Week: 4
+Duration: 3 hours
+
+1. Objectives
+- Extract genomic DNA from E. coli cells using a silica spin-column method.
+- Measure the concentration and purity of the extracted DNA by UV spectrophotometry.
+- Assess DNA integrity by agarose gel electrophoresis.
+- Explain why the A260/A280 ratio indicates protein or RNA contamination.
+
+2. Background
+Genomic DNA is a long, double-stranded molecule stored inside the cell.
+To study it, the cells must first be broken open (lysed) so the DNA is
+released into solution. The lysate is then loaded onto a silica spin
+column: in the presence of a high-salt binding buffer, DNA binds to the
+silica membrane while proteins and other contaminants flow through.
+Washing removes residual salts, and a low-salt elution buffer releases
+the purified DNA from the column.
+DNA absorbs ultraviolet light most strongly at 260 nm, while proteins
+absorb most strongly at 280 nm. The A260/A280 ratio therefore reports
+purity: pure double-stranded DNA has a ratio of about 1.8. A ratio below
+1.7 suggests protein contamination, and a ratio above 1.9 suggests RNA
+contamination. For double-stranded DNA, an A260 of 1.0 corresponds to
+approximately 50 micrograms per millilitre, so concentration can be
+calculated from the A260 reading and the dilution factor.
+Agarose gel electrophoresis separates DNA fragments by size. DNA is
+negatively charged and moves toward the positive electrode; smaller
+fragments migrate further through the gel. A single sharp band near the
+well indicates intact genomic DNA, while a smear indicates degradation.
+
+3. Equipment and Materials
+- Silica spin columns and collection tubes
+- Microcentrifuge
+- Micropipette (P200) and sterile tips
+- Nanodrop spectrophotometer
+- Agarose gel electrophoresis tank and power supply
+- Flow cytometer (for the optional cell-counting demonstration only)
+- E. coli overnight culture
+- Lysis buffer, binding buffer, wash buffer, elution buffer (TE buffer)
+- 1% agarose gel with DNA stain, DNA ladder (100-1000 bp)
+
+4. Safety
+- Wear gloves, a lab coat and safety goggles at all times.
+- The DNA stain is a potential mutagen: handle stained gels with gloves
+  and dispose of them in the designated chemical waste container.
+- Dispose of bacterial cultures and used tips in the biohazard bin.
+- Wipe down the bench with 70% ethanol before and after the lab.
+
+5. Procedure
+1. Transfer 1.5 mL of overnight E. coli culture to a microcentrifuge tube.
+2. Centrifuge at 10,000 x g for 1 minute and discard the supernatant.
+3. Add 200 uL of lysis buffer and mix by vortexing for 10 seconds.
+4. Add binding buffer, mix, and load the mixture onto a silica spin column.
+5. Centrifuge at 10,000 x g for 1 minute and discard the flow-through.
+6. Wash the column with 500 uL of wash buffer and centrifuge for 1 minute.
+7. Dry spin the column for 2 minutes to remove residual ethanol.
+8. Transfer the column to a fresh 1.5 mL tube and add 50 uL of elution buffer.
+9. Centrifuge at 10,000 x g for 1 minute to elute the DNA.
+10. Measure A260 and A280 of the eluted DNA using the Nanodrop.
+11. Load 5 uL of DNA plus loading dye into a well of the 1% agarose gel.
+12. Run the gel at 100 V for 30 minutes alongside the DNA ladder.
+13. Visualise the gel and record the position and appearance of the band.
+
+6. Controls
+- A no-template blank (elution buffer only) is measured on the Nanodrop
+  to confirm the instrument is blanked correctly.
+- The DNA ladder is loaded on the gel as a size reference.
+- A negative control (water instead of culture) is carried through the
+  extraction to check for contamination.
+
+7. Expected Results
+- You should recover 5 to 20 micrograms of genomic DNA in 50 uL.
+- The A260/A280 ratio should be between 1.7 and 1.9 for pure DNA.
+- The gel should show a single sharp, high-molecular-weight band near
+  the well, with no smear and no low-molecular-weight RNA band.
+
+8. Calculations
+- Calculate the A260/A280 ratio by dividing A260 by A280.
+- Calculate DNA concentration using: concentration (ng/uL) = A260 x 50 x dilution factor.
+- Calculate total yield by multiplying the concentration by the elution volume (50 uL).
+
+9. Discussion Questions
+- Why does a low A260/A280 ratio suggest protein contamination?
+- What would a smeared band on the gel tell you about your DNA?
+- Why is the dry spin step needed before elution?

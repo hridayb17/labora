@@ -39,6 +39,16 @@ async function initDb() {
         user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         data JSONB NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        size INTEGER NOT NULL DEFAULT 0,
+        type TEXT NOT NULL DEFAULT '',
+        pages INTEGER,
+        text TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );`);
   } else {
     kind = 'sqlite';
@@ -60,6 +70,16 @@ async function initDb() {
         user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         data TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        size INTEGER NOT NULL DEFAULT 0,
+        type TEXT NOT NULL DEFAULT '',
+        pages INTEGER,
+        text TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
       );`);
   }
   return kind;
@@ -151,4 +171,72 @@ async function deleteUser(userId) {
   }
 }
 
-module.exports = { initDb, dbKind, createUser, findUserByEmail, findUserById, getUserData, saveUserData, deleteUser };
+// ---- Manual-to-Lab documents -------------------------------------------
+// Per-account uploaded manuals: metadata + extracted text. Total cap is
+// enforced in server.js (2 MB per account); per-document text is capped
+// there too. Documents are deleted with the account (ON DELETE CASCADE).
+function publicDocument(row) {
+  if (!row) return null;
+  return {
+    id: row.id, name: row.name, size: row.size, type: row.type,
+    pages: row.pages == null ? null : row.pages,
+    text: row.text || '', createdAt: row.created_at
+  };
+}
+
+async function listDocuments(userId) {
+  if (kind === 'postgres') {
+    const r = await pool.query(
+      'SELECT id, name, size, type, pages, text, created_at FROM documents WHERE user_id = $1 ORDER BY created_at DESC',
+      [userId]
+    );
+    return r.rows.map(publicDocument);
+  }
+  return sqlite.prepare(
+    'SELECT id, name, size, type, pages, text, created_at FROM documents WHERE user_id = ? ORDER BY created_at DESC'
+  ).all(userId).map(publicDocument);
+}
+
+async function documentsTotalBytes(userId) {
+  if (kind === 'postgres') {
+    const r = await pool.query('SELECT COALESCE(SUM(size), 0) AS total FROM documents WHERE user_id = $1', [userId]);
+    return Number(r.rows[0].total) || 0;
+  }
+  const row = sqlite.prepare('SELECT COALESCE(SUM(size), 0) AS total FROM documents WHERE user_id = ?').get(userId);
+  return Number(row.total) || 0;
+}
+
+async function saveDocument(userId, doc) {
+  const id = doc.id || crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  if (kind === 'postgres') {
+    const r = await pool.query(
+      `INSERT INTO documents (id, user_id, name, size, type, pages, text)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, size = EXCLUDED.size,
+         type = EXCLUDED.type, pages = EXCLUDED.pages, text = EXCLUDED.text
+       RETURNING id, name, size, type, pages, text, created_at`,
+      [id, userId, doc.name, doc.size || 0, doc.type || '', doc.pages == null ? null : doc.pages, doc.text || '']
+    );
+    return publicDocument(r.rows[0]);
+  }
+  sqlite.prepare(
+    `INSERT INTO documents (id, user_id, name, size, type, pages, text, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, size = excluded.size,
+       type = excluded.type, pages = excluded.pages, text = excluded.text`
+  ).run(id, userId, doc.name, doc.size || 0, doc.type || '', doc.pages == null ? null : doc.pages, doc.text || '', createdAt);
+  const row = sqlite.prepare('SELECT id, name, size, type, pages, text, created_at FROM documents WHERE id = ?').get(id);
+  return publicDocument(row);
+}
+
+async function deleteDocument(userId, id) {
+  if (kind === 'postgres') {
+    const r = await pool.query('DELETE FROM documents WHERE id = $1 AND user_id = $2', [id, userId]);
+    return r.rowCount > 0;
+  }
+  const r = sqlite.prepare('DELETE FROM documents WHERE id = ? AND user_id = ?').run(id, userId);
+  return r.changes > 0;
+}
+
+module.exports = { initDb, dbKind, createUser, findUserByEmail, findUserById, getUserData, saveUserData, deleteUser, listDocuments, documentsTotalBytes, saveDocument, deleteDocument };

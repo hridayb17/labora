@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '1.4.1';
+window.LABORA_VERSION = '2.0.0-phase1';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -69,6 +69,7 @@ var MODULES=[
  {name:'LaboraInstruments',file:'instruments.js',hosts:['#instrument-list']},
  {name:'LaboraExperiments',file:'experiments.js',hosts:['#exp-list']},
  {name:'LaboraAnalyze',file:'analyze.js',hosts:['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz']},
+ {name:'LaboraManuals',file:'manuals.js',hosts:['#manual-upload','#manual-list']},
  {name:'LaboraDaily',file:'daily.js',hosts:['#daily-challenge','#concept-day','#daily-drills']},
  {name:'LaboraWork',file:'work.js',hosts:['#notebook','#calendar','#profile']}
 ];
@@ -139,7 +140,7 @@ function init(){
  if(hat)hat.addEventListener('click',()=>{var on=document.body.classList.toggle('show-all');hat.textContent=on?'Hide all sections ↑':'Show all sections ↓';});
  setMode(state.mode||'beginner',true);
  const hc=document.getElementById('home-cards');
- if(hc){hc.innerHTML=[['Play Lab','10 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyze','Gel Scan + R Code Lab','analyse']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
+ if(hc){hc.innerHTML=[['Play Lab','10 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyze','Gel Scan + R Code Lab','analyse'],['Manual-to-Lab','Turn your lab manual into a virtual lab','manuals']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
  hc.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.nav)));}
  // Render each module in isolation, then VERIFY: one module throwing (or
  // never loading) must never blank out the rest, and a missing module is

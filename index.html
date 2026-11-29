@@ -70,7 +70,7 @@ window.addEventListener('unhandledrejection', function (ev) {
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1.4.1">
+<link rel="stylesheet" href="styles.css?v=2.0.0-phase1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
 </head>
 <body>
@@ -86,7 +86,7 @@ window.addEventListener('unhandledrejection', function (ev) {
 </header>
 <nav class="mainnav" aria-label="Main navigation">
   <div class="nav-group"><span>Start</span><button data-nav="home">Home</button><button data-nav="play">Play Lab</button></div>
-  <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button></div>
+  <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button><button data-nav="manuals">Manual-to-Lab</button></div>
   <div class="nav-group"><span>Learn</span><button data-nav="learn">Learn</button></div>
   <div class="nav-group"><span>Analyze</span><button data-nav="analyse">Analyze</button></div>
   <div class="nav-group"><span>My work</span><button data-nav="work" data-sub="notebook">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
@@ -120,7 +120,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   <div class="cards" id="home-cards"></div>
   <div class="card"><h2>Today's sessions</h2><div id="home-sessions"><p class="muted">No sessions yet. Add a lab, lecture, deadline or experiment in Calendar.</p></div>
   <button class="btn" data-nav="work" data-sub="calendar">Open Calendar</button></div>
-  <div class="card"><h2>Lab AI — coming soon</h2><p class="muted">Lab AI and Manual-to-Lab AI analysis are not in this first published version. They will be added after launch — this version never fakes an AI answer.</p><button class="btn" data-nav="more">Learn more</button></div>
+  <div class="card"><h2>Lab AI — coming soon</h2><p class="muted">Lab AI is not in this version yet — it will answer lab questions with real, cited references, and will not invent papers, measurements or results. Manual-to-Lab is live now: upload your lab manual and turn it into a virtual lab.</p><button class="btn" data-nav="manuals">Try Manual-to-Lab →</button></div>
 </section>
 
 <section id="sec-play" class="page"><h1>Play Lab</h1><p class="muted">Drag-and-drop bench games. One task at a time, with hints, scoring and a Notebook save. Works with touch and mouse; every game also has button fallbacks.</p><div class="cards" id="game-list"></div><div id="game-stage" class="stage"></div></section>
@@ -128,6 +128,13 @@ window.addEventListener('unhandledrejection', function (ev) {
 <section id="sec-lab" class="page"><h1>Virtual Lab</h1><p class="muted">Twelve instruments, simulated from real models — not made-up numbers. Change a setting, watch the output change.</p><div class="cards" id="instrument-list"></div><div id="instrument-stage" class="stage"></div></section>
 
 <section id="sec-experiments" class="page"><h1>Guided Experiments</h1><p class="muted">Step-by-step experiments with checkpoints. Save each result to your Notebook.</p><div class="cards" id="exp-list"></div><div id="exp-stage" class="stage"></div></section>
+
+<section id="sec-manuals" class="page"><h1>Manual-to-Lab</h1><p class="muted">Upload your lab manual and Labora turns it into a virtual lab — objectives, equipment, steps and quizzes, all traced back to lines in your manual. Rule-based extraction, no AI, nothing invented.</p>
+  <h2>Upload a manual</h2><div id="manual-upload" class="stage"></div>
+  <h2>Your documents</h2><div id="manual-list" class="stage"></div>
+  <h2>What Labora extracted — check &amp; correct</h2><div id="manual-analysis" class="stage"></div>
+  <h2>Your virtual lab</h2><div id="manual-lab" class="stage"></div>
+</section>
 
 <section id="sec-learn" class="page"><h1>Learn</h1>
   <h2>Molecular View</h2><div class="cards" id="mol-list"></div><div id="mol-stage" class="stage"></div>
@@ -149,11 +156,11 @@ window.addEventListener('unhandledrejection', function (ev) {
 
 <section id="sec-more" class="page"><h1>More</h1>
   <div class="card"><h2>Lab AI — coming soon</h2><p>Lab AI is not included in this first published version. When it arrives it will answer lab questions with real, cited references — it will not invent papers, measurements or results. This version deliberately does not fake AI answers.</p></div>
-  <div class="card"><h2>Manual-to-Lab — coming soon</h2><p>Uploading a lab manual and turning it into a personalised interactive lab will be added with Lab AI, after launch. For now, use the guided experiments and the Virtual Lab instruments.</p></div>
+  <div class="card"><h2>Manual-to-Lab</h2><p>Upload a lab manual (PDF, DOCX or TXT) and Labora extracts its objectives, equipment, steps and calculations, shows them for you to correct, then builds a virtual lab from them — with equipment from Labora's own instrument registry only. Anything Labora cannot simulate is labelled "Unsupported — conceptual explanation only", never faked as a simulation. Try it in the Manual-to-Lab section.</p><button class="btn" data-nav="manuals">Open Manual-to-Lab →</button></div>
   <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for molecular biology and genetics students. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
 </section>
 </main>
-<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v1.4.1 — 2026-11-28</span></p></footer>
+<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v2.0.0-phase1 — 2026-11-28</span></p></footer>
 <div id="toast" role="status"></div>
 <div id="auth-modal" class="auth-modal" style="display:none" role="dialog" aria-label="Account">
   <div class="auth-box">
@@ -161,14 +168,18 @@ window.addEventListener('unhandledrejection', function (ev) {
     <div id="auth-body"></div>
   </div>
 </div>
-<script src="core.js?v=1.4.1" onerror="window.__laboraScriptError('core.js')"></script>
-<script src="auth.js?v=1.4.1" onerror="window.__laboraScriptError('auth.js')"></script>
-<script src="playlab.js?v=1.4.1" onerror="window.__laboraScriptError('playlab.js')"></script>
-<script src="instruments.js?v=1.4.1" onerror="window.__laboraScriptError('instruments.js')"></script>
-<script src="experiments.js?v=1.4.1" onerror="window.__laboraScriptError('experiments.js')"></script>
-<script src="analyze.js?v=1.4.1" onerror="window.__laboraScriptError('analyze.js')"></script>
-<script src="daily.js?v=1.4.1" onerror="window.__laboraScriptError('daily.js')"></script>
-<script src="work.js?v=1.4.1" onerror="window.__laboraScriptError('work.js')"></script>
+<script src="vendor/pdf.min.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('vendor/pdf.min.js')"></script>
+<script src="vendor/mammoth.browser.min.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('vendor/mammoth.browser.min.js')"></script>
+<script src="core.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('core.js')"></script>
+<script src="auth.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('auth.js')"></script>
+<script src="playlab.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('playlab.js')"></script>
+<script src="instruments.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('instruments.js')"></script>
+<script src="experiments.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('experiments.js')"></script>
+<script src="analyze.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('analyze.js')"></script>
+<script src="daily.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('daily.js')"></script>
+<script src="work.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('work.js')"></script>
+<script src="registry.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('registry.js')"></script>
+<script src="manuals.js?v=2.0.0-phase1" onerror="window.__laboraScriptError('manuals.js')"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });

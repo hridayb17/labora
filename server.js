@@ -11,7 +11,9 @@
 //
 // Auth: bcrypt password hashes (never plaintext), JWT in an HttpOnly
 // SameSite=Lax cookie (Secure in production), 30-day sessions.
-// No AI here — Lab AI / Manual-to-Lab stay "coming soon" in the frontend.
+// No AI here — Lab AI stays "coming soon" in the frontend. Manual-to-Lab
+// is live but rule-based (manuals.js): it extracts structure from an
+// uploaded manual with deterministic rules and never generates AI text.
 //
 // Env vars:
 //   PORT            — port to listen on (Render sets this; default 3000)
@@ -196,6 +198,61 @@ app.put('/api/data', auth, async (req, res) => {
 
 app.get('/api/health', (req, res) => res.json({ ok: true, db: db.dbKind() }));
 
+// ---- documents API (Manual-to-Lab) --------------------------------------
+// GET    /api/documents       -> { documents: [...] } (metadata + text)
+// POST   /api/documents       { document: { id?, name, size, type, pages, text } }
+// DELETE /api/documents/:id
+// Total cap 2 MB per account; 500 KB extracted text per document.
+const DOCS_MAX_TOTAL = 2 * 1024 * 1024;
+const DOCS_MAX_TEXT = 500 * 1024;
+function cleanDocument(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const name = typeof input.name === 'string' ? input.name.trim().slice(0, 200) : '';
+  const text = typeof input.text === 'string' ? input.text : '';
+  if (!name || !text.trim()) return null;
+  if (text.length > DOCS_MAX_TEXT) return null;
+  const size = typeof input.size === 'number' && input.size >= 0 ? Math.floor(input.size) : text.length;
+  return {
+    id: typeof input.id === 'string' && input.id.length <= 100 ? input.id : undefined,
+    name, size, type: typeof input.type === 'string' ? input.type.slice(0, 100) : '',
+    pages: typeof input.pages === 'number' && input.pages > 0 ? Math.floor(input.pages) : null,
+    text,
+  };
+}
+app.get('/api/documents', auth, async (req, res) => {
+  try {
+    const documents = await db.listDocuments(req.user.id);
+    res.json({ documents });
+  } catch (e) {
+    console.error('documents list error:', e);
+    res.status(500).json({ error: 'Could not load your documents.' });
+  }
+});
+app.post('/api/documents', auth, async (req, res) => {
+  try {
+    const clean = cleanDocument(req.body && req.body.document);
+    if (!clean) return res.status(400).json({ error: 'Invalid document — a name and extracted text are required, and text is capped at 500 KB.' });
+    const used = await db.documentsTotalBytes(req.user.id);
+    if (used + clean.size > DOCS_MAX_TOTAL)
+      return res.status(413).json({ error: 'That would take you over the 2 MB document limit for your account. Delete an old document first.' });
+    const document = await db.saveDocument(req.user.id, clean);
+    res.status(201).json({ document });
+  } catch (e) {
+    console.error('documents save error:', e);
+    res.status(500).json({ error: 'Could not save that document.' });
+  }
+});
+app.delete('/api/documents/:id', auth, async (req, res) => {
+  try {
+    const ok = await db.deleteDocument(req.user.id, req.params.id);
+    if (!ok) return res.status(404).json({ error: 'Document not found.' });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('documents delete error:', e);
+    res.status(500).json({ error: 'Could not delete that document.' });
+  }
+});
+
 // ---- static frontend -----------------------------------------------------
 // SECURITY: never serve the whole directory. An earlier version used
 // express.static(__dirname), which publicly exposed server.js, db.js,
@@ -205,9 +262,23 @@ app.get('/api/health', (req, res) => res.json({ ok: true, db: db.dbKind() }));
 const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
   'instruments.js', 'experiments.js', 'analyze.js', 'daily.js', 'work.js',
+  'registry.js', 'manuals.js',
   'sitemap.xml', 'robots.txt',
 ]);
+// Vendored browser builds (copied from the npm packages listed in
+// package.json: pdfjs-dist + mammoth) and the sample manual. Only the
+// named files are served — nothing else under vendor/ or samples/.
+const VENDOR_FILES = new Set(['pdf.min.js', 'pdf.worker.min.js', 'mammoth.browser.min.js']);
+const SAMPLE_FILES = new Set(['sample-mbg-manual.txt']);
 app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
+app.get('/vendor/:file', (req, res, next) => {
+  if (VENDOR_FILES.has(req.params.file)) { res.setHeader('Cache-Control', 'no-cache'); return res.sendFile(path.join(__dirname, 'vendor', req.params.file)); }
+  next();
+});
+app.get('/samples/:file', (req, res, next) => {
+  if (SAMPLE_FILES.has(req.params.file)) { res.setHeader('Cache-Control', 'no-cache'); return res.sendFile(path.join(__dirname, 'samples', req.params.file)); }
+  next();
+});
 app.get('/:file', (req, res, next) => {
   if (PUBLIC_FILES.has(req.params.file)) { res.setHeader('Cache-Control', 'no-cache'); return res.sendFile(path.join(__dirname, req.params.file)); }
   next();
