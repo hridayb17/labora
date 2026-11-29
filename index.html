@@ -70,7 +70,7 @@ window.addEventListener('unhandledrejection', function (ev) {
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=2.0.1">
+<link rel="stylesheet" href="styles.css?v=2.0.0-phase2">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧬</text></svg>">
 </head>
 <body>
@@ -86,7 +86,7 @@ window.addEventListener('unhandledrejection', function (ev) {
 </header>
 <nav class="mainnav" aria-label="Main navigation">
   <div class="nav-group"><span>Start</span><button data-nav="home">Home</button><button data-nav="play">Play Lab</button></div>
-  <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button><button data-nav="manuals">Manual-to-Lab</button></div>
+  <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button><button data-nav="manuals">Manual-to-Lab</button><button data-nav="workflow">Pre/Post-lab</button></div>
   <div class="nav-group"><span>Learn</span><button data-nav="learn">Learn</button></div>
   <div class="nav-group"><span>Analyze</span><button data-nav="analyse">Analyze</button></div>
   <div class="nav-group"><span>My work</span><button data-nav="courses">My Courses</button><button data-nav="work" data-sub="notebook">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
@@ -120,6 +120,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   <div class="cards" id="home-cards"></div>
   <div class="card"><h2>Today's sessions</h2><div id="home-sessions"><p class="muted">No sessions yet. Add a lab, lecture, deadline or experiment in Calendar.</p></div>
   <button class="btn" data-nav="work" data-sub="calendar">Open Calendar</button></div>
+  <div class="card" id="prepare-next"></div>
   <div class="card"><h2>Lab AI — coming soon</h2><p class="muted">Lab AI is not in this version yet — it will answer lab questions with real, cited references, and will not invent papers, measurements or results. Manual-to-Lab is live now: upload your lab manual and turn it into a virtual lab.</p><button class="btn" data-nav="manuals">Try Manual-to-Lab →</button></div>
 </section>
 
@@ -150,6 +151,8 @@ window.addEventListener('unhandledrejection', function (ev) {
 
 <section id="sec-courses" class="page"><h1>My Courses</h1><p class="muted">One workspace per course: its manuals, virtual labs, weekly sessions, notes, results and assessments — all in one place, for the whole semester.</p><div id="courses" class="stage"></div></section>
 
+<section id="sec-workflow" class="page"><h1>Pre-lab &amp; Post-lab</h1><p class="muted">Prepare before the physical lab, record what really happened after it. Your real results are always labelled “Your real result” — simulated results are labelled “Simulated result” and never mixed with them.</p><div id="workflow" class="stage"></div></section>
+
 <section id="sec-work" class="page"><h1>My work</h1>
   <div id="calendar"></div>
   <h2>Notebook</h2><div id="notebook" class="stage"></div>
@@ -163,7 +166,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   <div class="card"><h2>About Labora</h2><p>Labora is an educational virtual laboratory for molecular biology and genetics students. Simulations are models for learning — they do not replace real laboratory training, safety instruction, or your course manual. Always follow your institution's safety rules in a real lab.</p></div>
 </section>
 </main>
-<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v2.0.1 — 2026-11-28</span></p></footer>
+<footer><p>labora. — Your laboratory. Anywhere. · Educational simulation, not a substitute for real lab training. · <span id="app-version">v2.0.0-phase2 — 2026-11-28</span></p></footer>
 <div id="toast" role="status"></div>
 <div id="auth-modal" class="auth-modal" style="display:none" role="dialog" aria-label="Account">
   <div class="auth-box">
@@ -171,20 +174,21 @@ window.addEventListener('unhandledrejection', function (ev) {
     <div id="auth-body"></div>
   </div>
 </div>
-<script src="vendor/pdf.min.js?v=2.0.1" onerror="window.__laboraScriptError('vendor/pdf.min.js')"></script>
-<script src="vendor/mammoth.browser.min.js?v=2.0.1" onerror="window.__laboraScriptError('vendor/mammoth.browser.min.js')"></script>
-<script src="core.js?v=2.0.1" onerror="window.__laboraScriptError('core.js')"></script>
-<script src="auth.js?v=2.0.1" onerror="window.__laboraScriptError('auth.js')"></script>
-<script src="playlab.js?v=2.0.1" onerror="window.__laboraScriptError('playlab.js')"></script>
-<script src="instruments.js?v=2.0.1" onerror="window.__laboraScriptError('instruments.js')"></script>
-<script src="experiments.js?v=2.0.1" onerror="window.__laboraScriptError('experiments.js')"></script>
-<script src="analyze.js?v=2.0.1" onerror="window.__laboraScriptError('analyze.js')"></script>
-<script src="daily.js?v=2.0.1" onerror="window.__laboraScriptError('daily.js')"></script>
-<script src="work.js?v=2.0.1" onerror="window.__laboraScriptError('work.js')"></script>
-<script src="registry.js?v=2.0.1" onerror="window.__laboraScriptError('registry.js')"></script>
-<script src="manuals.js?v=2.0.1" onerror="window.__laboraScriptError('manuals.js')"></script>
-<script src="exams.js?v=2.0.1" onerror="window.__laboraScriptError('exams.js')"></script>
-<script src="courses.js?v=2.0.1" onerror="window.__laboraScriptError('courses.js')"></script>
+<script src="vendor/pdf.min.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('vendor/pdf.min.js')"></script>
+<script src="vendor/mammoth.browser.min.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('vendor/mammoth.browser.min.js')"></script>
+<script src="core.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('core.js')"></script>
+<script src="auth.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('auth.js')"></script>
+<script src="playlab.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('playlab.js')"></script>
+<script src="instruments.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('instruments.js')"></script>
+<script src="experiments.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('experiments.js')"></script>
+<script src="analyze.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('analyze.js')"></script>
+<script src="daily.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('daily.js')"></script>
+<script src="work.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('work.js')"></script>
+<script src="registry.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('registry.js')"></script>
+<script src="manuals.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('manuals.js')"></script>
+<script src="exams.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('exams.js')"></script>
+<script src="courses.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('courses.js')"></script>
+<script src="workflow.js?v=2.0.0-phase2" onerror="window.__laboraScriptError('workflow.js')"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });

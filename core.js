@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '2.0.1';
+window.LABORA_VERSION = '2.0.0-phase2';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -72,6 +72,7 @@ var MODULES=[
  {name:'LaboraManuals',file:'manuals.js',hosts:['#manual-upload','#manual-list']},
  {name:'LaboraExams',file:'exams.js',hosts:['#exams']},
  {name:'LaboraCourses',file:'courses.js',hosts:['#courses']},
+ {name:'LaboraWorkflow',file:'workflow.js',hosts:['#workflow','#prepare-next']},
  {name:'LaboraDaily',file:'daily.js',hosts:['#daily-challenge','#concept-day','#daily-drills']},
  {name:'LaboraWork',file:'work.js',hosts:['#notebook','#calendar','#profile']}
 ];

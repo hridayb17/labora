@@ -1102,6 +1102,7 @@
       '<h3>Simulated observations (from Labora\u2019s existing models only)</h3>' + obsHtml +
       '<div class="row"><button class="btn primary" type="button" id="m-enter">Enter My Virtual Lab →</button>' +
       '<button class="btn" type="button" id="m-exam">Take a practical exam on this lab →</button>' +
+      '<button class="btn" type="button" id="m-workflow">Pre-lab / post-lab workflow →</button>' +
       '<button class="btn" type="button" id="m-save-spec">Save lab summary to Notebook</button></div>' +
       (window.LaboraCourses && typeof window.LaboraCourses.courseOptionsHtml === 'function'
         ? '<div class="row" style="margin-top:8px"><label>Assign this lab to a course <select id="m-course-select">' + window.LaboraCourses.courseOptionsHtml('') + '</select></label> ' +
@@ -1163,6 +1164,11 @@
       if (window.LaboraExams && typeof window.LaboraExams.openForManual === 'function') window.LaboraExams.openForManual(s);
       else { L.show('learn'); L.toast('Practical Exams are in the Learn section.'); }
     });
+    $('#m-workflow', host).addEventListener('click', function () {
+      if (window.LaboraWorkflow && typeof window.LaboraWorkflow.openForLab === 'function') {
+        window.LaboraWorkflow.openForLab({ labId: s.id, labTitle: s.title });
+      } else { L.toast('The pre/post-lab workflow did not load — press Retry on the page banner.'); }
+    });
   }
 
   function renderSession(host) {
@@ -1171,6 +1177,7 @@
     host.innerHTML =
       '<div class="stage-inner"><h2>' + esc(s.title) + ' — guided session</h2>' +
       '<p class="muted">Work through the steps from your manual, tick the checkpoints, then answer the quizzes and record your results. Steps marked "from your manual" are copied from the uploaded manual.</p>' +
+      '<div class="row"><button type="button" class="btn" id="m-session-workflow">Pre-lab / post-lab workflow →</button></div>' +
       '<h3>Procedure</h3><ol class="exp-steps">' + s.steps.map(function (st) {
         return '<li>' + esc(st.text) + ' <span class="muted">(' + esc(st.source) + ', ' + esc(st.ref) + ')</span></li>';
       }).join('') + '</ol>' +
@@ -1184,6 +1191,12 @@
     renderQuizBlock($('.m-quiz', host), 'Pre-lab quiz', s.quizzes.preLab);
     renderQuizBlock($('.m-quiz', host), 'Post-lab quiz', s.quizzes.postLab, true);
     renderResults($('.m-results', host), s);
+    var wfBtn = $('#m-session-workflow', host);
+    if (wfBtn) wfBtn.addEventListener('click', function () {
+      if (window.LaboraWorkflow && typeof window.LaboraWorkflow.openForLab === 'function') {
+        window.LaboraWorkflow.openForLab({ labId: s.id, labTitle: s.title });
+      } else { L.toast('The pre/post-lab workflow did not load — press Retry on the page banner.'); }
+    });
     if (host.scrollIntoView) setTimeout(function () { host.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30);
   }
 
@@ -1200,6 +1213,18 @@
       if (state.i >= questions.length) {
         wrap.innerHTML = '<h3>' + esc(title) + ' — complete</h3><p><strong>You scored ' + state.score + ' / ' + questions.length + '.</strong></p>' +
           (isPost ? '<p class="muted">Post-lab quiz complete — record your results below and save them to your Notebook.</p>' : '<p class="muted">Pre-lab quiz complete — now work through the procedure above.</p>');
+        // Record the completion in the pre/post-lab workflow (Phase 2
+        // part 4): this is what My Courses counts, and it ticks the
+        // matching checklist step. A failed call must never break the
+        // quiz result the student is looking at.
+        try {
+          if (window.LaboraWorkflow && typeof window.LaboraWorkflow.recordQuizCompletion === 'function' && currentSpec) {
+            window.LaboraWorkflow.recordQuizCompletion({
+              labId: currentSpec.id, labTitle: currentSpec.title,
+              kind: isPost ? 'post' : 'pre', score: state.score, max: questions.length
+            });
+          }
+        } catch (e) { /* workflow unavailable: quiz result still stands */ }
         if (isPost) L.addXP(10);
         return;
       }

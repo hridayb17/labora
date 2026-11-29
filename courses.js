@@ -347,6 +347,16 @@
     });
     var xp = linked.reduce(function (sum, h) { return sum + (typeof h.xp === 'number' ? h.xp : 0); }, 0);
     var pcts = linked.map(function (h) { return typeof h.pct === 'number' ? h.pct : 0; });
+    // Pre/post-lab quiz completions, recorded by the workflow module
+    // (manuals.js records each finished quiz there). The workflow
+    // module may not be loaded (e.g. in a unit test that only loads
+    // courses.js) — then the counts are honestly zero.
+    var wfQuizzes = { pre: 0, post: 0 };
+    try {
+      if (typeof window !== 'undefined' && window.LaboraWorkflow && typeof window.LaboraWorkflow.quizCompletionsForCourse === 'function') {
+        wfQuizzes = window.LaboraWorkflow.quizCompletionsForCourse(course) || wfQuizzes;
+      }
+    } catch (e) { wfQuizzes = { pre: 0, post: 0 }; }
     return {
       sessionsTotal: sessions.length,
       sessionsPast: sessions.filter(function (s) { return s.date && s.date < today; }).length,
@@ -366,6 +376,7 @@
         bestPct: linked.length ? Math.max.apply(null, pcts) : null,
         avgPct: linked.length ? Math.round(pcts.reduce(function (a, b) { return a + b; }, 0) / pcts.length) : null
       },
+      workflowQuizzes: wfQuizzes,
       linkedAssessments: linked
     };
   }
@@ -516,6 +527,9 @@
     bits.push(p.notes + ' note' + (p.notes === 1 ? '' : 's'));
     if (p.assessments.count) bits.push(p.assessments.count + ' assessment' + (p.assessments.count === 1 ? '' : 's') + ' · best ' + p.assessments.bestPct + '% · +' + p.assessments.xp + ' XP');
     else bits.push('no assessments yet');
+    if (p.workflowQuizzes && (p.workflowQuizzes.pre || p.workflowQuizzes.post)) {
+      bits.push('pre-lab quizzes: ' + p.workflowQuizzes.pre + ' · post-lab quizzes: ' + p.workflowQuizzes.post);
+    }
     return bits.join(' · ');
   }
 
@@ -609,16 +623,69 @@
     });
   }
 
+  // "Prepare for Your Next Lab" for one course: the next upcoming
+  // weekly session of THIS course, with what to prepare. The workflow
+  // module supplies the session + recommendations when it is loaded;
+  // without it, the block honestly says the workflow is unavailable
+  // instead of inventing recommendations.
+  function prepareNextHtml(c) {
+    var prep = null;
+    try {
+      if (typeof window !== 'undefined' && window.LaboraWorkflow && typeof window.LaboraWorkflow.nextForCourse === 'function') {
+        prep = window.LaboraWorkflow.nextForCourse(c);
+      }
+    } catch (e) { prep = null; }
+    if (!prep) {
+      return '<div class="card"><h3 style="margin-top:0">Prepare for Your Next Lab</h3>' +
+        '<p class="muted">No upcoming session with a date in this course yet — add a dated weekly session above and its preparation checklist will appear here.</p></div>';
+    }
+    var s = prep.session, rec = prep.recommendations, p = prep.progress;
+    var today = todayKey();
+    var d = new Date(s.date + 'T00:00:00'), t = new Date(today + 'T00:00:00');
+    var n = Math.round((d - t) / 86400000);
+    var when = n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days';
+    var html = '<div class="card"><h3 style="margin-top:0">Prepare for Your Next Lab</h3>' +
+      '<p><strong>' + esc(s.title) + '</strong> <span class="muted">— ' + esc(s.date) + ' (' + when + ')' +
+      (s.time ? ' at ' + esc(s.time) : '') + '</span></p>';
+    if (p) html += '<p>Pre-lab: <strong>' + p.preDone + '/' + p.preTotal + ' (' + p.prePct + '%)</strong> · Post-lab: <strong>' + p.postDone + '/' + p.postTotal + ' (' + p.postPct + '%)</strong></p>';
+    else html += '<p class="muted">No pre/post-lab work recorded for this lab yet.</p>';
+    if (s.manualId) html += '<p>Manual: <strong>' + esc(manualName(s.manualId)) + '</strong></p>';
+    if (s.labTitle) html += '<p>Lab: <strong>' + esc(s.labTitle) + '</strong></p>';
+    if (rec.hasSpec) {
+      if (rec.instruments.length) html += '<p>Instruments to explore: ' + rec.instruments.map(function (i) { return esc(i.name); }).join(', ') + '</p>';
+      if (rec.calculators.length) html += '<p>Calculations to practise: ' + rec.calculators.map(function (cc) { return esc(cc.title); }).join(', ') + '</p>';
+      if (rec.quizzes) html += '<p>Quizzes: pre-lab ' + rec.quizzes.pre + ' · post-lab ' + rec.quizzes.post + '</p>';
+      if (rec.concepts.length) html += '<p>Concepts to review: ' + rec.concepts.map(esc).join(', ') + '</p>';
+    } else if (s.labId || s.labTitle) {
+      html += '<p class="muted">Open the lab in Manual-to-Lab to see its instruments, quizzes and concepts here.</p>';
+    }
+    html += '<div class="row">' +
+      (s.labId ? '<button type="button" class="btn primary" data-course-workflow="' + esc(s.labId) + '" data-lab-title="' + esc(s.labTitle || s.title) + '" data-manual-id="' + esc(s.manualId || '') + '">Open pre/post-lab workflow →</button> ' : '') +
+      '<button type="button" class="btn" data-goto-manuals>Open Manual-to-Lab →</button></div></div>';
+    return html;
+  }
+
   function sessionRowHtml(c, s, docs) {
     var manual = s.manualId ? manualName(s.manualId) : '';
     var lab = s.labId ? (s.labTitle || s.labId) : '';
+    // Pre/post-lab progress for this session's lab, from the workflow
+    // module when it is loaded. No workflow record yet = no progress
+    // shown, honestly — never a guessed percentage.
+    var wfText = '';
+    try {
+      if (s.labId && typeof window !== 'undefined' && window.LaboraWorkflow && typeof window.LaboraWorkflow.progressFor === 'function') {
+        var wp = window.LaboraWorkflow.progressFor(s.labId);
+        if (wp) wfText = ' · Pre-lab ' + wp.prePct + '% · Post-lab ' + wp.postPct + '%';
+      }
+    } catch (e) { /* workflow unavailable: session still renders */ }
     return '<li class="session-row" style="border-left: 4px solid ' + esc(c.color) + ';">' +
       '<div class="session-main"><strong>Week ' + s.week + ' — ' + esc(s.title) + '</strong>' +
       '<span class="muted">' + (s.date ? ' ' + esc(s.date) + (s.time ? ' at ' + esc(s.time) : '') : ' · no date set yet') +
       (manual ? ' · Manual: ' + esc(manual) : '') +
-      (lab ? ' · Lab: ' + esc(lab) : '') + '</span>' +
+      (lab ? ' · Lab: ' + esc(lab) : '') + wfText + '</span>' +
       (s.notes ? '<p>' + esc(s.notes) + '</p>' : '') + '</div>' +
       '<div class="session-actions">' +
+      (s.labId ? '<button type="button" class="btn-small" data-workflow-session="' + esc(s.id) + '">Pre/post-lab →</button> ' : '') +
       '<button type="button" class="btn-small" data-edit-session="' + esc(s.id) + '">Edit</button> ' +
       '<button type="button" class="btn-small" data-move-session="' + esc(s.id) + '" data-dir="-1"' + (s.week === 1 ? ' disabled' : '') + '>↑ Earlier</button> ' +
       '<button type="button" class="btn-small" data-move-session="' + esc(s.id) + '" data-dir="1"' + (s.week === c.sessions.length ? ' disabled' : '') + '>↓ Later</button> ' +
@@ -660,6 +727,8 @@
       '</ul>' +
       '<p class="muted">Progress counts only what you have actually done in Labora — notes you saved, sessions you linked, assessments you completed. Nothing is estimated.</p>' +
       '</div>' +
+
+      prepareNextHtml(c) +
 
       '<h3>Course details</h3>' +
       '<form id="course-edit-form" class="form-stack">' +
@@ -844,6 +913,28 @@
     });
     var cancelEdit = $('[data-cancel-session-edit]', host);
     if (cancelEdit) cancelEdit.addEventListener('click', function () { editingSessionId = null; renderInto(host); });
+    $all('[data-workflow-session]', host).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var sessId = b.getAttribute('data-workflow-session');
+        var sess = null;
+        c.sessions.forEach(function (x) { if (x.id === sessId) sess = x; });
+        if (!sess || !sess.labId) { toast('That session has no lab linked yet — link a virtual lab first.'); return; }
+        if (window.LaboraWorkflow && typeof window.LaboraWorkflow.openForLab === 'function') {
+          window.LaboraWorkflow.openForLab({ labId: sess.labId, labTitle: sess.labTitle || sess.title, courseId: c.id, manualId: sess.manualId });
+        } else { toast('The pre/post-lab workflow did not load — press Retry on the page banner.'); }
+      });
+    });
+    $all('[data-course-workflow]', host).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (window.LaboraWorkflow && typeof window.LaboraWorkflow.openForLab === 'function') {
+          window.LaboraWorkflow.openForLab({
+            labId: b.getAttribute('data-course-workflow'),
+            labTitle: b.getAttribute('data-lab-title') || '',
+            courseId: c.id, manualId: b.getAttribute('data-manual-id') || ''
+          });
+        }
+      });
+    });
     $all('[data-edit-session]', host).forEach(function (b) {
       b.addEventListener('click', function () {
         editingSessionId = b.getAttribute('data-edit-session');

@@ -109,6 +109,49 @@ curl -b jar2.txt localhost:3000/api/data   # should show xp 50 + the note
   virtual performance is NOT accredited certification or proof of physical
   lab competency.
 
+## Pre-lab / post-lab workflow (Phase 2, part 4)
+
+- **One workflow per lab** (Pre/Post-lab page, linked from Manual-to-Lab,
+  My Courses weekly sessions, and the Home "Prepare for Your Next Lab"
+  card). Before the physical lab: an 8-step checklist — manual,
+  objectives, theory, instruments to explore (deep links into the Virtual
+  Lab), the generated virtual lab, calculation practice (Toolkit links),
+  the pre-lab quiz, and review of difficult concepts (from the manual
+  plus the student's own past wrong answers). After the physical lab:
+  real observations (text), observation photos (up to 4 per lab, each
+  under ~150 KB, resized in the browser first), real measurements
+  (labelled values with units), actual-vs-expected comparison, a graph
+  drawn only from the student's own numbers, data-analysis links (Gel
+  Scan / R Code Lab / Toolkit), deterministic error-source guidance,
+  mechanisms review (Molecular View links), a lab-report helper
+  (structure + checklist; the student writes the report themselves),
+  and the post-lab assessment.
+- **Real vs simulated, everywhere.** Anything recorded after the physical
+  lab is labelled "Your real result"; virtual-lab output is labelled
+  "Simulated result". The two are never mixed. Empty fields stay empty
+  ("not recorded") — nothing is invented, and no graph exists without
+  student-entered numbers. Differences in the comparison table are
+  computed only from numbers the student entered (expected + actual
+  with the same label); the A260/A280 ratio is derived only when the
+  student entered both absorbances.
+- **Never overwrite.** Editing an observation or a measurement keeps the
+  previous value in a revision history list with a timestamp.
+- **Quiz completion is recorded** (the gap part 3 left open): finishing a
+  pre/post-lab quiz in Manual-to-Lab stores the score on the workflow
+  record, ticks the matching checklist step, and feeds My Courses
+  progress (pre/post-lab quiz counts per course).
+- **"Prepare for Your Next Lab"** picks the next upcoming session from
+  course weekly sessions and calendar events (past sessions ignored)
+  and recommends its manual, instruments, quizzes and concepts — from
+  the lab's own spec only when that spec is open in Manual-to-Lab, and
+  honestly saying so when it is not.
+- **Storage:** per-account via `GET`/`PUT /api/workflow` when logged in,
+  localStorage (`labora-workflow-v1`) when signed out — same server-wins
+  pattern as My Courses. No AI: quizzes, concepts and links come from
+  the lab's own spec or the student's own recorded activity, and error
+  sources are a fixed list per technique, labelled as general
+  educational guidance, never a diagnosis of the student's data.
+
 ## Deploy
 
 ### 1. Push to GitHub
@@ -179,6 +222,8 @@ git push -u origin main
 | `analyze.js` | Gel Scan, R Code Lab, Toolkit, Molecular View, quiz |
 | `manuals.js` | Manual-to-Lab: uploads, rule-based extraction, validated spec, guided session |
 | `exams.js` | Virtual Practical Exams + rule-based personalised assessments |
+| `courses.js` | My Courses: course workspaces, weekly sessions, progress from recorded activity |
+| `workflow.js` | Pre-lab / post-lab workflow per lab + "Prepare for Your Next Lab" |
 | `daily.js` | Everyday features: Daily Lab Challenge, Concept of the Day, Quick Drills |
 | `work.js` | "My work" modules: Calendar, Notebook, Projects, Profile (+ Home "Next up") |
 | `package.json` | Dependencies (`express`, `bcryptjs`, `jsonwebtoken`, `pg`) + `start` script |

@@ -54,6 +54,11 @@ async function initDb() {
         user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         data JSONB NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS workflow (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );`);
   } else {
     kind = 'sqlite';
@@ -87,6 +92,11 @@ async function initDb() {
         created_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS courses (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        data TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS workflow (
         user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         data TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -249,7 +259,7 @@ async function deleteDocument(userId, id) {
   return r.changes > 0;
 }
 
-module.exports = { initDb, dbKind, createUser, findUserByEmail, findUserById, getUserData, saveUserData, deleteUser, listDocuments, documentsTotalBytes, saveDocument, deleteDocument, getCourses, saveCourses };
+module.exports = { initDb, dbKind, createUser, findUserByEmail, findUserById, getUserData, saveUserData, deleteUser, listDocuments, documentsTotalBytes, saveDocument, deleteDocument, getCourses, saveCourses, getWorkflow, saveWorkflow };
 
 // ---- My Courses ----------------------------------------------------------
 // Per-account course workspaces, stored as one JSON document per user —
@@ -281,6 +291,39 @@ async function saveCourses(userId, courses) {
       `INSERT INTO courses (user_id, data, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
     ).run(userId, JSON.stringify(courses), updatedAt);
+  }
+  return new Date(updatedAt).getTime();
+}
+
+// ---- Pre/post-lab workflow -----------------------------------------------
+// Same one-row-per-user JSON pattern as courses. The document is an
+// array of per-lab workflow records; its shape is validated in
+// server.js (cleanWorkflow) before it ever reaches here.
+// Returns { records, updatedAt } or null when the account has none yet.
+async function getWorkflow(userId) {
+  if (kind === 'postgres') {
+    const r = await pool.query('SELECT data, updated_at FROM workflow WHERE user_id = $1', [userId]);
+    if (!r.rows.length) return null;
+    return { records: r.rows[0].data, updatedAt: new Date(r.rows[0].updated_at).getTime() };
+  }
+  const row = sqlite.prepare('SELECT data, updated_at FROM workflow WHERE user_id = ?').get(userId);
+  if (!row) return null;
+  return { records: JSON.parse(row.data), updatedAt: new Date(row.updated_at).getTime() };
+}
+
+async function saveWorkflow(userId, records) {
+  const updatedAt = new Date().toISOString();
+  if (kind === 'postgres') {
+    await pool.query(
+      `INSERT INTO workflow (user_id, data, updated_at) VALUES ($1, $2, NOW())
+       ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+      [userId, JSON.stringify(records)]
+    );
+  } else {
+    sqlite.prepare(
+      `INSERT INTO workflow (user_id, data, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+    ).run(userId, JSON.stringify(records), updatedAt);
   }
   return new Date(updatedAt).getTime();
 }

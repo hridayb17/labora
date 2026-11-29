@@ -280,6 +280,105 @@ app.put('/api/courses', auth, async (req, res) => {
   }
 });
 
+// ---- workflow API (pre-lab / post-lab) ---------------------------------
+// GET  /api/workflow -> 200 { records, updatedAt } or { records: [], updatedAt: null }
+// PUT  /api/workflow { records } -> 200 { updatedAt }
+// Auth required. One JSON document per account (same one-row-per-user
+// pattern as courses). Records hold the student's own checklist state,
+// real observations, measurements and report drafts — nothing generated.
+// Observation photos are stored as data URLs inside the record; each
+// is capped, and the whole document is capped, so one account cannot
+// grow the table without bound.
+const WORKFLOW_MAX_RECORDS = 100;
+const WORKFLOW_MAX_IMAGE_CHARS = 220000;
+function cleanWorkflow(input) {
+  if (!Array.isArray(input) || input.length > WORKFLOW_MAX_RECORDS) return null;
+  const cleanStr = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const cleanArr = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+  const boolMap = (v) => {
+    const out = {};
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      for (const k of Object.keys(v)) if (v[k] === true) out[cleanStr(k, 40)] = true;
+    }
+    return out;
+  };
+  const out = [];
+  for (const r of input) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+    const labId = cleanStr(r.labId, 100);
+    if (!labId) return null;
+    const quiz = (q) => (q && typeof q === 'object' && typeof q.score === 'number' && typeof q.max === 'number' && q.max > 0)
+      ? { score: Math.max(0, Math.min(q.max, Math.floor(q.score))), max: Math.floor(q.max), date: cleanStr(q.date, 40) }
+      : null;
+    const rec = {
+      labId,
+      labTitle: cleanStr(r.labTitle, 120) || 'Untitled lab',
+      courseId: cleanStr(r.courseId, 100),
+      manualId: cleanStr(r.manualId, 100),
+      pre: boolMap(r.pre),
+      post: boolMap(r.post),
+      quiz: { pre: r.quiz ? quiz(r.quiz.pre) : null, post: r.quiz ? quiz(r.quiz.post) : null },
+      observations: cleanArr(r.observations, 100).filter((o) => o && typeof o === 'object' && cleanStr(o.text, 4000)).map((o) => ({
+        id: cleanStr(o.id, 100), text: cleanStr(o.text, 4000), at: cleanStr(o.at, 40),
+        history: cleanArr(o.history, 20).filter((h) => h && cleanStr(h.text, 4000)).map((h) => ({ text: cleanStr(h.text, 4000), at: cleanStr(h.at, 40) })),
+      })).filter((o) => o.id && o.text),
+      images: cleanArr(r.images, 4).filter((im) => {
+        // An image entry with a data URL that is not an image, or is
+        // over the cap, rejects the whole save (return null below) —
+        // silently dropping a student's photo would be worse than
+        // an error they can act on. Entries without a data URL at
+        // all are just dropped.
+        if (im && typeof im.dataUrl === 'string') {
+          if (im.dataUrl.indexOf('data:image/') !== 0 || im.dataUrl.length > WORKFLOW_MAX_IMAGE_CHARS) { r._badImage = true; return false; }
+          return true;
+        }
+        return false;
+      }).map((im) => ({
+        id: cleanStr(im.id, 100), name: cleanStr(im.name, 120) || 'observation photo', dataUrl: im.dataUrl, at: cleanStr(im.at, 40),
+      })).filter((im) => im.id),
+      measurements: cleanArr(r.measurements, 100).filter((m) => m && typeof m === 'object' && cleanStr(m.label, 120)).map((m) => ({
+        id: cleanStr(m.id, 100), label: cleanStr(m.label, 120),
+        value: (typeof m.value === 'number' && isFinite(m.value)) ? m.value : null,
+        unit: cleanStr(m.unit, 40), kind: m.kind === 'expected' ? 'expected' : 'actual', at: cleanStr(m.at, 40),
+        history: cleanArr(m.history, 20).filter((h) => h && typeof h === 'object').map((h) => ({
+          label: cleanStr(h.label, 120),
+          value: (typeof h.value === 'number' && isFinite(h.value)) ? h.value : null,
+          unit: cleanStr(h.unit, 40), kind: h.kind === 'expected' ? 'expected' : 'actual', at: cleanStr(h.at, 40),
+        })),
+      })).filter((m) => m.id && m.label),
+      report: (r.report && typeof r.report === 'object')
+        ? { checks: boolMap(r.report.checks), draft: cleanStr(r.report.draft, 20000) }
+        : { checks: {}, draft: '' },
+      createdAt: cleanStr(r.createdAt, 40),
+      updatedAt: cleanStr(r.updatedAt, 40),
+    };
+    if (r._badImage) return null;
+    out.push(rec);
+  }
+  if (JSON.stringify(out).length > 500 * 1024) return null; // >500 KB: refuse
+  return out;
+}
+app.get('/api/workflow', auth, async (req, res) => {
+  try {
+    const stored = await db.getWorkflow(req.user.id);
+    res.json(stored ? { records: stored.records, updatedAt: stored.updatedAt } : { records: [], updatedAt: null });
+  } catch (e) {
+    console.error('workflow load error:', e);
+    res.status(500).json({ error: 'Could not load your pre/post-lab workflow.' });
+  }
+});
+app.put('/api/workflow', auth, async (req, res) => {
+  try {
+    const clean = cleanWorkflow(req.body && req.body.records);
+    if (!clean) return res.status(400).json({ error: 'Invalid workflow — nothing was saved.' });
+    const updatedAt = await db.saveWorkflow(req.user.id, clean);
+    res.json({ updatedAt });
+  } catch (e) {
+    console.error('workflow save error:', e);
+    res.status(500).json({ error: 'Could not save your pre/post-lab workflow.' });
+  }
+});
+
 // ---- documents API (Manual-to-Lab) --------------------------------------
 // GET    /api/documents       -> { documents: [...] } (metadata + text)
 // POST   /api/documents       { document: { id?, name, size, type, pages, text } }
@@ -344,7 +443,7 @@ app.delete('/api/documents/:id', auth, async (req, res) => {
 const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
   'instruments.js', 'experiments.js', 'analyze.js', 'daily.js', 'work.js',
-  'registry.js', 'manuals.js', 'exams.js', 'courses.js',
+  'registry.js', 'manuals.js', 'exams.js', 'courses.js', 'workflow.js',
   'sitemap.xml', 'robots.txt',
 ]);
 // Vendored browser builds (copied from the npm packages listed in
