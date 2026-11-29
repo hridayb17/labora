@@ -1,10 +1,11 @@
-// Labora Play Lab — 7 drag-and-drop bench games (client-side only, no Lab AI).
+// Labora Play Lab — 10 drag-and-drop bench games (client-side only, no Lab AI).
 // Uses Labora.makeDraggable / Labora.dropZone (HTML5 drag) + Pointer Events
 // touch drag + tap-to-place button fallbacks. Scoring 0-100, +15 XP on completion.
 (function () {
   "use strict";
   var L = window.Labora;
   var selected = null; // tap-to-place: {data, el}
+  var debugState = {}; // test hooks: live per-game state (true values, scores)
   // Interval registry: game timers (gel run clock, decolorizer, PCR cycles)
   // must die when the player leaves the game, or they keep ticking on a
   // detached stage — and the PCR one could even award XP after leaving.
@@ -164,7 +165,10 @@
     { id: "spectro", icon: "🔬", title: "Spectrophotometer", desc: "Blank with water first, then read absorbance and work out concentration with Beer–Lambert." },
     { id: "gram", icon: "🦠", title: "Gram Staining", desc: "Stain a random unknown in the right order, time the decolorizer, and call it Gram-positive or Gram-negative." },
     { id: "pcr", icon: "🧫", title: "PCR Setup", desc: "Build the reaction against a live checklist, run 30 cycles and read the gel." },
-    { id: "extraction", icon: "🧪", title: "DNA Extraction", desc: "Lyse, bind, wash and elute — then judge your yield and A260/A280 purity." }
+    { id: "extraction", icon: "🧪", title: "DNA Extraction", desc: "Lyse, bind, wash and elute — then judge your yield and A260/A280 purity." },
+    { id: "centrifuge", icon: "⚖️", title: "Centrifuge Balancing", desc: "Load six tubes into the rotor so opposite positions have equal mass — then spin without a wobble." },
+    { id: "dilution", icon: "🧫", title: "Serial Dilution & Plating", desc: "Do a 10-fold serial dilution, plate the countable dilution, and calculate CFU/mL." },
+    { id: "bradford", icon: "📊", title: "Bradford Standard Curve", desc: "Pipette BSA standards, add Bradford reagent, read A595 and find your unknown from the curve." }
   ];
 
   function render() {
@@ -1128,6 +1132,464 @@
     drawSteps();
   }
 
+  // ================= 8. CENTRIFUGE BALANCING =================
+  function gameCentrifuge() {
+    var api = shell("⚖️ Centrifuge Balancing", "Load six tubes into the 6-position rotor, then spin at 4,000 rpm. Model: opposite positions must hold equal mass (within 0.1 g). An unbalanced rotor vibrates and can damage its bearings. Assumption: tube masses are as labelled; the rotor is rigid.");
+    api._gameId = "centrifuge";
+    var s = { slots: [null, null, null, null, null, null], failed: 0, spinning: false };
+    debugState.centrifuge = s;
+    var TUBES = [
+      { id: "A", label: "Tube A — Sample 1 · 1.0 g", mass: 1.0 },
+      { id: "B", label: "Tube B — Sample 2 · 1.0 g", mass: 1.0 },
+      { id: "C", label: "Tube C — Sample 3 · 2.0 g", mass: 2.0 },
+      { id: "D", label: "Tube D — Sample 4 · 2.0 g", mass: 2.0 },
+      { id: "E", label: "Tube E — Sample 5 · 1.5 g", mass: 1.5 },
+      { id: "F", label: "Tube F — Sample 6 · 1.5 g", mass: 1.5 }
+    ];
+    // Shuffle the rack order so the answer is never "put them in as listed".
+    for (var sh = TUBES.length - 1; sh > 0; sh--) { var sj = Math.floor(Math.random() * (sh + 1)); var st = TUBES[sh]; TUBES[sh] = TUBES[sj]; TUBES[sj] = st; }
+    var rackItems = {};
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
+    TUBES.forEach(function (t) {
+      var item = makeItem("🧪 " + t.label, { kind: "tube", id: t.id, mass: t.mass });
+      rackItems[t.id] = item;
+      itemsRow.appendChild(item);
+    });
+    benchScene.appendChild(itemsRow);
+    var rotorWrap = el('<div class="rotor-wrap"></div>');
+    var rotor = el('<div class="rotor"><div class="rotor-disc"></div><div class="rotor-hub">4,000<br>rpm</div></div>');
+    var rotorStatus = el('<div class="rotor-status">Rotor empty — load all six tubes.</div>');
+    var zones = [];
+    for (var i = 0; i < 6; i++) {
+      (function (slot) {
+        var ang = (slot * 60 - 90) * Math.PI / 180;
+        var left = 50 + 36 * Math.cos(ang), top = 50 + 36 * Math.sin(ang);
+        var z = makeZone("Slot " + (slot + 1), function (d) {
+          if (s.spinning) return L.toast("The rotor is spinning — wait for it to stop.");
+          if (s.slots[slot]) return L.toast("Slot " + (slot + 1) + " is already loaded. Use Reset rotor to start over.");
+          if (d.kind !== "tube") return;
+          s.slots[slot] = d;
+          if (rackItems[d.id]) rackItems[d.id].style.display = "none";
+          z.querySelector(".zone-status").textContent = d.id + " · " + d.mass.toFixed(1) + " g ✓";
+          z.querySelector(".rotor-tube").textContent = "🧪 " + d.mass.toFixed(1) + " g";
+          refreshRotor();
+        });
+        z.classList.add("rotor-slot");
+        z.style.left = left + "%"; z.style.top = top + "%";
+        z.innerHTML = '<span class="pl-zone-label">Slot ' + (slot + 1) + '</span><div class="rotor-tube">—</div><div class="zone-status">Empty</div>';
+        zones.push(z);
+        rotor.appendChild(z);
+      })(i);
+    }
+    rotorWrap.appendChild(rotor);
+    rotorWrap.appendChild(rotorStatus);
+    benchScene.appendChild(rotorWrap);
+    api.bench.appendChild(benchScene);
+    function pairDiff(i) {
+      var a = s.slots[i], b = s.slots[i + 3];
+      if (!a || !b) return null;
+      return Math.abs(a.mass - b.mass);
+    }
+    function refreshRotor() {
+      var loaded = s.slots.filter(function (x) { return x; }).length;
+      if (loaded === 0) rotorStatus.textContent = "Rotor empty — load all six tubes.";
+      else if (loaded < 6) rotorStatus.textContent = loaded + " of 6 tubes loaded. Opposite slots must match: 1↔4, 2↔5, 3↔6.";
+      else rotorStatus.textContent = "Rotor full. Check the balance, then spin.";
+      api.setStep(loaded < 6 ? "Load all six tubes — opposite slots (1↔4, 2↔5, 3↔6) must have equal mass." : "Rotor full — press “Check balance”, then “Spin”.",
+        "Equal mass opposite each other cancels the wobble. A 1.0 g tube opposite a 2.0 g tube is 1.0 g out of balance.");
+    }
+    var checkBtn = btn("⚖️ Check balance", function () {
+      var loaded = s.slots.filter(function (x) { return x; }).length;
+      if (loaded < 6) return L.toast("Load all six tubes first.");
+      var lines = [];
+      for (var i = 0; i < 3; i++) {
+        var d = pairDiff(i);
+        lines.push("Slots " + (i + 1) + "↔" + (i + 4) + ": " + (d <= 0.1 ? "balanced ✓" : "OFF by " + d.toFixed(1) + " g ✗"));
+      }
+      rotorStatus.textContent = lines.join(" · ");
+      L.toast(lines.every(function (l) { return /balanced/.test(l); }) ? "Balanced — safe to spin." : "Not balanced yet — swap tubes between slots.");
+    });
+    var spinBtn = btn("▶ Spin rotor", function () {
+      if (s.spinning || api.finished) return;
+      var loaded = s.slots.filter(function (x) { return x; }).length;
+      if (loaded < 6) return L.toast("Load all six tubes first.");
+      var bad = [];
+      for (var i = 0; i < 3; i++) { var d = pairDiff(i); if (d > 0.1) bad.push("slots " + (i + 1) + "↔" + (i + 4) + " off by " + d.toFixed(1) + " g"); }
+      if (bad.length) {
+        s.failed++;
+        rotor.classList.add("wobble");
+        setTimeout(function () { rotor.classList.remove("wobble"); }, 1300);
+        rotorStatus.textContent = "⚠️ WOBBLE! " + bad.join("; ") + ". Failed spin #" + s.failed + " — rebalance before spinning again.";
+        api.setStep("That spin failed — the rotor wobbled. Swap tubes so opposite slots match.", "An unbalanced rotor vibrates and can damage bearings or break tubes. In a real lab you would stop it immediately.");
+        return;
+      }
+      s.spinning = true;
+      rotor.classList.add("spinning");
+      rotorStatus.textContent = "Spinning at 4,000 rpm…";
+      api.setStep("Spinning… the pellet is forming at the bottom of each tube.", "Centrifugal force pellets cells and debris; the liquid above (supernatant) stays clear.");
+      setTimeout(function () {
+        if (!document.contains(api.wrap) || api.finished) return;
+        rotor.classList.remove("spinning");
+        s.spinning = false;
+        zones.forEach(function (z) { z.querySelector(".rotor-tube").textContent += " · pellet ✓"; });
+        rotorStatus.textContent = "Spin complete — pellets formed in all six tubes. No wobble.";
+        var score = Math.max(30, 100 - 20 * s.failed);
+        finish(api, "Centrifuge Balancing", score,
+          "Rotor balanced on the " + (s.failed === 0 ? "first try" : "try #" + (s.failed + 1)) + ": every opposite pair matched within 0.1 g (1↔4, 2↔5, 3↔6), so the spin ran smoothly at 4,000 rpm and pellets formed. " +
+          (s.failed ? s.failed + " failed spin(s) cost points — each wobble is a real risk to the rotor and your samples. " : "") +
+          "Rule for the real lab: never spin an odd tube alone — always load a matched balance tube opposite it.");
+      }, 3000);
+    });
+    var resetBtn = btn("↺ Reset rotor", function () {
+      if (s.spinning) return L.toast("Wait for the spin to finish.");
+      s.slots = [null, null, null, null, null, null];
+      zones.forEach(function (z, i) {
+        z.querySelector(".zone-status").textContent = "Empty";
+        z.querySelector(".rotor-tube").textContent = "—";
+      });
+      Object.keys(rackItems).forEach(function (id) { rackItems[id].style.display = ""; });
+      refreshRotor();
+    });
+    api.controls.appendChild(checkBtn); api.controls.appendChild(spinBtn); api.controls.appendChild(resetBtn);
+    api._showMe = function () {
+      if (s.slots.filter(function (x) { return x; }).length < 6) { highlight(zones[s.slots.findIndex(function (x) { return !x; })]); api.hintEl.textContent = "Show me: drag a tube into an empty slot — and remember its opposite slot needs the same mass."; }
+      else { highlight(checkBtn); api.hintEl.textContent = "Show me: press “Check balance” — it tells you which opposite pairs match before you risk a spin."; }
+    };
+    api.setStep("Load all six tubes — opposite slots (1↔4, 2↔5, 3↔6) must have equal mass.", "Equal mass opposite each other cancels the wobble. A 1.0 g tube opposite a 2.0 g tube is 1.0 g out of balance.");
+    refreshRotor();
+  }
+
+  // ================= 9. SERIAL DILUTION & PLATING =================
+  function gameDilution() {
+    var api = shell("🧫 Serial Dilution & Plating", "Dilute an E. coli culture 10-fold, five times, then plate the countable dilution and calculate CFU/mL. Model: each transfer moves the chosen volume into 900 µL of broth; an unmixed tube transfers only half the expected cells. Assumption: cells are evenly mixed only after you mix; 100 µL is plated per plate.");
+    api._gameId = "dilution";
+    var TRUE_CFU = [2.4e6, 4.2e7, 8.0e6, 1.5e7][Math.floor(Math.random() * 4)];
+    var s = { conc: [null, null, null, null, null], mixed: [false, false, false, false, false], unmixed: [false, false, false, false, false], wrongVol: [false, false, false, false, false], vol: 100, step: 0, phase: "dilute", plates: [], selectedPlate: -1 };
+    debugState.dilution = { TRUE_CFU: TRUE_CFU, s: s, colonyCount: null };
+    function fmtCFU(x) { if (x >= 1e6) return (x / 1e6).toFixed(1) + " × 10⁶"; if (x >= 1e3) return (x / 1e3).toFixed(1) + " × 10³"; return String(Math.round(x)); }
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
+    var pipItem = makeItem("💉 Pipette — transfer (set volume below)", { kind: "pipette" });
+    var plateItem = makeItem("🧫 Sterile agar plate", { kind: "plate" });
+    itemsRow.appendChild(pipItem); itemsRow.appendChild(plateItem);
+    benchScene.appendChild(itemsRow);
+    // Volume selector
+    var volRow = el('<div class="pl-panel"><strong>Transfer volume: </strong></div>');
+    [50, 100, 200].forEach(function (v) {
+      var b = btn(v + " µL" + (v === 100 ? " ✓ correct" : ""), function () {
+        s.vol = v;
+        volRow.querySelectorAll("button").forEach(function (x) { x.classList.remove("primary"); });
+        b.classList.add("primary");
+        L.toast("Pipette set to " + v + " µL." + (v === 100 ? " 100 µL into 900 µL is a 10-fold dilution." : " Careful — only 100 µL into 900 µL gives a 10-fold dilution."));
+      }, v === 100 ? "primary" : "");
+      volRow.appendChild(b);
+    });
+    benchScene.appendChild(volRow);
+    // Dilution tubes
+    var tubesRow = el('<div class="dil-tubes"></div>');
+    var tubeZones = [];
+    var tubeStatus = [];
+    for (var i = 0; i < 5; i++) {
+      (function (ti) {
+        var z = makeZone("Tube " + (ti + 1) + " — 10⁻" + (ti + 1), function (d) {
+          if (d.kind === "pipette") doTransfer(ti);
+          else if (d.kind === "plate") doPlate(ti);
+        });
+        z.classList.add("dil-tube");
+        z.innerHTML = '<span class="pl-zone-label">Tube ' + (ti + 1) + ' · 10⁻' + (ti + 1) + '</span>' +
+          '<div class="tube-shape"><div class="tube-liquid" style="height:55%"></div></div>' +
+          '<div class="zone-status">900 µL broth — empty</div>';
+        tubeZones.push(z); tubeStatus.push(z.querySelector(".zone-status"));
+        tubesRow.appendChild(z);
+      })(i);
+    }
+    benchScene.appendChild(tubesRow);
+    var mixBtn = btn("🌀 Mix last tube", function () {
+      if (s.step === 0) return L.toast("Transfer into Tube 1 first.");
+      // Mixing the last tube is still allowed after the phase flips to
+      // plating — the player was told to mix after every transfer.
+      var ti = s.step - 1;
+      if (s.mixed[ti]) return L.toast("Tube " + (ti + 1) + " is already mixed.");
+      s.mixed[ti] = true;
+      tubeStatus[ti].textContent = "Mixed ✓ — uniform, ready for the next transfer.";
+      api.setStep(s.step < 5 ? "Transfer " + s.vol + " µL into Tube " + (s.step + 1) + ", then mix." : "All five dilutions done — plate 100 µL from a dilution.",
+        "Mixing makes the tube uniform, so the next 100 µL you take truly represents the dilution.");
+    });
+    api.controls.appendChild(mixBtn);
+    var platesArea = el('<div class="plates-area"></div>');
+    benchScene.appendChild(platesArea);
+    var calcPanel = el('<div class="pl-panel" style="display:none"></div>');
+    benchScene.appendChild(calcPanel);
+    api.bench.appendChild(benchScene);
+    function doTransfer(ti) {
+      if (s.phase !== "dilute") return L.toast("Dilution is done — plate from a tube now.");
+      if (ti !== s.step) return L.toast("Do the tubes in order — Tube " + (s.step + 1) + " is next.");
+      if (ti > 0 && !s.mixed[ti - 1]) {
+        // Unmixed source: the transfer carries only half the expected cells.
+        s.unmixed[ti] = true;
+      }
+      var src = ti === 0 ? TRUE_CFU : s.conc[ti - 1];
+      var factor = s.vol / (900 + s.vol);
+      var nc = src * factor * (s.unmixed[ti] ? 0.5 : 1);
+      s.conc[ti] = nc;
+      s.mixed[ti] = false;
+      if (s.vol !== 100) s.wrongVol[ti] = true;
+      s.step++;
+      tubeStatus[ti].textContent = "Filled (" + s.vol + " µL in) — NOT mixed yet" + (s.unmixed[ti] ? " · ⚠️ source was unmixed, so this tube is weaker than 10⁻" + (ti + 1) : "") + (s.wrongVol[ti] ? " · ⚠️ " + s.vol + " µL is not a 10-fold dilution!" : "");
+      if (s.step === 5) {
+        s.phase = "plate";
+        api.setStep("All five dilutions done. Plate 100 µL: drag an agar plate onto a tube (or use the Plate buttons below).", "Plate a dilution you expect to land in the 30–300 colony range — too many and they merge, too few and the count is unreliable.");
+        showPlateButtons();
+      } else {
+        api.setStep("Mix Tube " + ti + " — then transfer into Tube " + (s.step + 1) + ".", "If you skip mixing, the next transfer carries only half the cells it should.");
+      }
+    }
+    function showPlateButtons() {
+      var row = el('<div class="pl-panel"><strong>Plate 100 µL from: </strong></div>');
+      for (var i = 0; i < 5; i++) {
+        (function (ti) {
+          row.appendChild(btn("Tube " + (ti + 1) + " (10⁻" + (ti + 1) + ")", function () { doPlate(ti); }));
+        })(i);
+      }
+      platesArea.appendChild(row);
+    }
+    function colonyCount(ti) {
+      var c = s.conc[ti] * 0.1; // 100 µL plated
+      var jitter = 1 + (((ti * 37) % 11) - 5) / 100; // ±5%, deterministic per tube
+      return Math.max(0, Math.round(c * jitter));
+    }
+    debugState.dilution.colonyCount = colonyCount;
+    function doPlate(ti) {
+      if (s.phase !== "plate") return L.toast("Finish all five dilutions first.");
+      if (s.conc[ti] == null) return L.toast("Tube " + (ti + 1) + " is empty.");
+      if (s.plates.length >= 3) return L.toast("You have already plated 3 plates — count one of them.");
+      var count = colonyCount(ti);
+      var plate = { tube: ti, dilution: ti + 1, count: count };
+      s.plates.push(plate);
+      var idx = s.plates.length - 1;
+      var card = el('<div class="card plate-card"><h3>Plate ' + (idx + 1) + " — Tube " + (ti + 1) + " (10⁻" + (ti + 1) + ')</h3><p class="muted">Incubating… colonies appear in a few seconds.</p></div>');
+      platesArea.appendChild(card);
+      setTimeout(function () {
+        if (!document.contains(api.wrap)) return;
+        var dots = "";
+        var show = Math.min(count, 300);
+        for (var k = 0; k < show; k++) {
+          var x = (k * 37) % 92, y = (k * 53) % 88;
+          dots += '<span class="colony" style="left:' + x + "%;top:" + y + '%"></span>';
+        }
+        var note = count > 300 ? "<strong>Too many to count — a lawn.</strong> This dilution was too concentrated; pick a more dilute tube." :
+          count < 30 ? "<strong>Only " + count + " colonies.</strong> Countable, but a low count is noisy — a plate with 30–300 is better." :
+          "<strong>" + count + " colonies.</strong> In the countable 30–300 range — good plate to use.";
+        card.innerHTML = '<h3>Plate ' + (idx + 1) + " — Tube " + (ti + 1) + " (10⁻" + (ti + 1) + ')</h3><div class="plate-dots">' + dots + "</div><p>" + note + "</p>";
+        if (s.plates.length === 1) {
+          calcPanel.style.display = "block";
+          calcPanel.innerHTML = "";
+          calcPanel.appendChild(el("<p><strong>Now calculate.</strong> Pick your best plate, count its colonies, and work out the original concentration: CFU/mL = colonies ÷ (volume plated in mL × dilution).</p>"));
+          var row = el('<div class="row"></div>');
+          var countInput = el('<input type="number" min="0" placeholder="Colonies counted" style="max-width:160px" aria-label="Colonies counted">');
+          var cfuInput = el('<input type="number" min="0" placeholder="CFU/mL" style="max-width:200px" aria-label="CFU per mL">');
+          row.appendChild(countInput); row.appendChild(cfuInput);
+          row.appendChild(btn("Calculate CFU/mL", function () {
+            var counted = parseFloat(countInput.value), cfu = parseFloat(cfuInput.value);
+            if (!isFinite(counted) || !isFinite(cfu) || counted < 0 || cfu <= 0) return L.toast("Enter both numbers first — colonies counted, then your CFU/mL.");
+            finishDilution(counted, cfu);
+          }, "primary"));
+          calcPanel.appendChild(row);
+          calcPanel.appendChild(el('<p class="muted">Volume plated = 100 µL = 0.1 mL. Use the dilution of the plate you counted (e.g. 10⁻⁴ means × 10⁻⁴).</p>'));
+          api.setStep("Count the colonies on your best plate, enter the count and your CFU/mL.", "Only the 30–300 range is reliable. Below 30 the sampling error is huge; above 300 colonies merge and you undercount.");
+        }
+      }, 2500);
+    }
+    function finishDilution(counted, cfu) {
+      if (api.finished) return;
+      // Score against the best plate the player actually made.
+      var best = null;
+      s.plates.forEach(function (p) { if (p.count >= 30 && p.count <= 300 && (!best || p.count > best.count)) best = p; });
+      var ref = best || s.plates[0];
+      if (!ref) return L.toast("Plate something first.");
+      var countErr = Math.abs(counted - ref.count) / Math.max(1, ref.count);
+      var ratio = cfu / TRUE_CFU;
+      var score;
+      if (ratio >= 0.75 && ratio <= 1.33) score = 100;
+      else if (ratio >= 0.5 && ratio <= 2) score = 80;
+      else if (ratio >= 0.25 && ratio <= 4) score = 60;
+      else score = 40;
+      if (countErr > 0.15) score = Math.min(score, 60);
+      var notes = [];
+      if (s.unmixed.some(function (x) { return x; })) notes.push("At least one tube was never mixed before the next transfer, so that tube (and everything after it) was weaker than the nominal dilution — that pulls a CFU estimate down.");
+      if (s.wrongVol.some(function (x) { return x; })) notes.push("A transfer was not 100 µL into 900 µL, so that step was not a true 10-fold dilution — the dilution factors in your calculation were off.");
+      if (countErr > 0.15) notes.push("Your colony count was more than 15% off the plate (" + ref.count + " colonies) — count carefully, or pick a plate in the 30–300 range.");
+      if (!best) notes.push("None of your plates landed in the 30–300 countable range — next time, plate a different dilution.");
+      finish(api, "Serial Dilution & Plating", score,
+        "True concentration: " + fmtCFU(TRUE_CFU) + " CFU/mL. You counted " + counted + " colonies and calculated " + fmtCFU(cfu) + " CFU/mL" +
+        " (your best plate: Plate from Tube " + (ref.tube + 1) + ", 10⁻" + ref.dilution + ", " + ref.count + " colonies). " +
+        (notes.length ? notes.join(" ") : "Clean technique: every tube mixed, every transfer 100 µL into 900 µL, and a countable plate. That is exactly how a real CFU count works.") +
+        " See also: Guided Experiment 10, Serial Dilution.");
+    }
+    api._showMe = function () {
+      if (s.phase === "dilute") {
+        if (s.step === 0) { highlight(pipItem); api.hintEl.textContent = "Show me: drag the pipette onto Tube 1 (100 µL into 900 µL = 10-fold), then press “Mix last tube”."; }
+        else if (!s.mixed[s.step - 1]) { highlight(mixBtn); api.hintEl.textContent = "Show me: press “Mix last tube” before the next transfer — otherwise the next tube is weaker than it should be."; }
+        else { highlight(pipItem); api.hintEl.textContent = "Show me: drag the pipette onto Tube " + (s.step + 1) + "."; }
+      } else { highlight(plateItem); api.hintEl.textContent = "Show me: drag an agar plate onto a tube — aim for the dilution that should land in the 30–300 colony range."; }
+    };
+    api.setStep("Transfer 100 µL from the stock culture into Tube 1, then mix.", "100 µL into 900 µL is a 10-fold dilution. Mixing after every transfer is what makes the maths true.");
+  }
+
+  // ================= 10. BRADFORD STANDARD CURVE =================
+  function gameBradford() {
+    var api = shell("📊 Bradford Standard Curve", "Pipette BSA standards into cuvettes, add Bradford reagent, read A595 and find your unknown from the curve. Model: A595 = 0.05 + 0.85 × concentration (mg/mL), with ±0.015 reading noise; using the wrong pipette volume scales the absorbance by volume ÷ 100 µL. Assumption: the dye response is linear over 0–1 mg/mL.");
+    api._gameId = "bradford";
+    var STD = [0, 0.2, 0.4, 0.6, 0.8, 1.0];
+    var UNKNOWN = [0.35, 0.55, 0.75][Math.floor(Math.random() * 3)];
+    var s = { vol: 100, filled: [null, null, null, null, null, null, null], volUsed: [null, null, null, null, null, null, null], reagent: [false, false, false, false, false, false, false], A: [null, null, null, null, null, null, null], read: false };
+    debugState.bradford = { UNKNOWN: UNKNOWN, s: s };
+    function noise(i) { return (((i * 13) % 7) - 3) * 0.005; } // deterministic ±0.015
+    var benchScene = el('<div class="bench-scene"></div>');
+    var itemsRow = el('<div class="bench-items"></div>');
+    STD.forEach(function (c) {
+      itemsRow.appendChild(makeItem("🧪 BSA " + c.toFixed(1) + " mg/mL", { kind: "standard", conc: c }));
+    });
+    itemsRow.appendChild(makeItem("🧪 Unknown sample", { kind: "unknown", conc: UNKNOWN }));
+    itemsRow.appendChild(makeItem("🧪 Bradford reagent", { kind: "reagent" }));
+    benchScene.appendChild(itemsRow);
+    var volRow = el('<div class="pl-panel"><strong>Pipette volume per cuvette: </strong></div>');
+    [50, 100, 200].forEach(function (v) {
+      var b = btn(v + " µL" + (v === 100 ? " ✓ correct" : ""), function () {
+        s.vol = v;
+        volRow.querySelectorAll("button").forEach(function (x) { x.classList.remove("primary"); });
+        b.classList.add("primary");
+        L.toast("Pipette set to " + v + " µL." + (v === 100 ? "" : " Wrong volume changes the amount of protein — and the absorbance — in that cuvette."));
+      }, v === 100 ? "primary" : "");
+      volRow.appendChild(b);
+    });
+    benchScene.appendChild(volRow);
+    var cuvRow = el('<div class="brad-cuvettes"></div>');
+    var cuvZones = [], cuvStatus = [];
+    var LABELS = STD.map(function (c) { return "Std " + c.toFixed(1); }).concat(["Unknown"]);
+    for (var i = 0; i < 7; i++) {
+      (function (ci) {
+        var z = makeZone(LABELS[ci] + " cuvette", function (d) {
+          if (s.read) return L.toast("Readings are done — check the curve below.");
+          if (d.kind === "reagent") {
+            if (s.filled[ci] == null) return L.toast("Fill this cuvette with a standard (or the unknown) first.");
+            if (s.reagent[ci]) return L.toast("Reagent already added to this cuvette.");
+            s.reagent[ci] = true;
+            var cEl = z.querySelector(".cuvette-shape");
+            if (cEl) { cEl.classList.add("brad"); cEl.querySelector(".cuvette-liquid").style.height = Math.min(90, 20 + (s.filled[ci] * 60)) + "%"; }
+            cuvStatus[ci].textContent = "Reagent added ✓ — ready to read.";
+            refreshSteps();
+          } else {
+            if (s.filled[ci] != null) return L.toast("This cuvette is already filled.");
+            s.filled[ci] = d.conc; s.volUsed[ci] = s.vol;
+            var lbl = d.kind === "unknown" ? "Unknown" : d.conc.toFixed(1) + " mg/mL";
+            cuvStatus[ci].textContent = "Filled: " + lbl + " (" + s.vol + " µL)" + (s.vol !== 100 ? " · ⚠️ wrong volume!" : "") + " — add reagent.";
+            refreshSteps();
+          }
+        });
+        z.classList.add("bench-spec");
+        z.innerHTML = '<span class="pl-zone-label">' + LABELS[ci] + '</span>' +
+          '<div class="cuvette-shape"><div class="cuvette-liquid"></div></div>' +
+          '<div class="zone-status">Empty — drop a vial here.</div>';
+        cuvZones.push(z); cuvStatus.push(z.querySelector(".zone-status"));
+        cuvRow.appendChild(z);
+      })(i);
+    }
+    benchScene.appendChild(cuvRow);
+    var readBtn = btn("📏 Read all A595", function () {
+      if (s.read) return;
+      for (var i = 0; i < 7; i++) {
+        if (s.filled[i] == null) return L.toast("Fill every cuvette first.");
+        if (!s.reagent[i]) return L.toast("Add Bradford reagent to every cuvette first.");
+      }
+      s.read = true;
+      for (var j = 0; j < 7; j++) {
+        s.A[j] = 0.05 + 0.85 * s.filled[j] * (s.volUsed[j] / 100) + noise(j);
+      }
+      showResults();
+      api.setStep("Read your unknown off the curve and enter its concentration below.", "Find the unknown's A595 on the y-axis, go across to the fitted line, then down to the concentration.");
+    });
+    api.controls.appendChild(readBtn);
+    var resultsArea = el('<div class="brad-results"></div>');
+    benchScene.appendChild(resultsArea);
+    api.bench.appendChild(benchScene);
+    function linReg(xs, ys) {
+      var n = xs.length, mx = 0, my = 0;
+      xs.forEach(function (x) { mx += x; }); ys.forEach(function (y) { my += y; });
+      mx /= n; my /= n;
+      var sxy = 0, sxx = 0, syy = 0;
+      for (var i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) * (xs[i] - mx); syy += (ys[i] - my) * (ys[i] - my); }
+      var slope = sxx ? sxy / sxx : 0, intercept = my - slope * mx;
+      var r2 = (sxx && syy) ? (sxy * sxy) / (sxx * syy) : 0;
+      return { slope: slope, intercept: intercept, r2: r2 };
+    }
+    function showResults() {
+      var xs = STD.slice(), ys = STD.map(function (_, i) { return s.A[i]; });
+      var fit = linReg(xs, ys);
+      var rows = "";
+      for (var i = 0; i < 7; i++) {
+        rows += "<tr><td>" + LABELS[i] + "</td><td>" + s.filled[i].toFixed(2) + "</td><td>" + s.volUsed[i] + " µL</td><td>" + s.A[i].toFixed(3) + "</td></tr>";
+      }
+      // SVG scatter + fitted line (x: 0–1.1 mg/mL, y: 0–1.0 A)
+      var W = 320, H = 220, ML = 36, MB = 28, MT = 10, MR = 10;
+      function X(c) { return ML + (c / 1.1) * (W - ML - MR); }
+      function Y(a) { return H - MB - (a / 1.0) * (H - MT - MB); }
+      var pts = "";
+      for (var k = 0; k < 6; k++) pts += '<circle cx="' + X(STD[k]).toFixed(1) + '" cy="' + Y(s.A[k]).toFixed(1) + '" r="5" fill="#46E8B1"/>';
+      pts += '<circle cx="' + X(UNKNOWN).toFixed(1) + '" cy="' + Y(s.A[6]).toFixed(1) + '" r="6" fill="#F3B96B"/>';
+      var y0 = fit.intercept, y1 = fit.slope * 1.1 + fit.intercept;
+      var svg = '<svg viewBox="0 0 ' + W + " " + H + '" style="width:100%;max-width:420px;background:#0d1b26;border:1px solid var(--border);border-radius:10px">' +
+        '<line x1="' + ML + '" y1="' + (H - MB) + '" x2="' + (W - MR) + '" y2="' + (H - MB) + '" stroke="#94A3B8"/>' +
+        '<line x1="' + ML + '" y1="' + MT + '" x2="' + ML + '" y2="' + (H - MB) + '" stroke="#94A3B8"/>' +
+        '<text x="150" y="' + (H - 6) + '" fill="#94A3B8" font-size="11">concentration (mg/mL)</text>' +
+        '<text x="4" y="16" fill="#94A3B8" font-size="11">A595</text>' +
+        '<line x1="' + X(0).toFixed(1) + '" y1="' + Y(y0).toFixed(1) + '" x2="' + X(1.1).toFixed(1) + '" y2="' + Y(y1).toFixed(1) + '" stroke="#2a7fff" stroke-width="2"/>' +
+        pts + "</svg>";
+      var offLine = [];
+      STD.forEach(function (c, i) {
+        var pred = fit.slope * c + fit.intercept;
+        if (Math.abs(s.A[i] - pred) > 0.06) offLine.push("the " + c.toFixed(1) + " mg/mL standard (A595 " + s.A[i].toFixed(3) + " vs " + pred.toFixed(3) + " expected)");
+      });
+      resultsArea.innerHTML = "";
+      resultsArea.appendChild(el("<h3>Standard curve</h3>"));
+      resultsArea.appendChild(el('<table class="brad-table"><tr><th>Cuvette</th><th>Conc. (mg/mL)</th><th>Volume</th><th>A595</th></tr>' + rows + "</table>"));
+      resultsArea.appendChild(el(svg));
+      resultsArea.appendChild(el("<p><strong>Fit:</strong> A595 = " + fit.slope.toFixed(3) + " × conc + " + fit.intercept.toFixed(3) + " · R² = " + fit.r2.toFixed(3) + " (mint dots = standards, gold dot = unknown). " +
+        (offLine.length ? "⚠️ Off the line: " + offLine.join("; ") + " — check the pipette volume used for those cuvettes." : "All standards sit on the line — clean pipetting.") + "</p>"));
+      var row = el('<div class="row"></div>');
+      var inp = el('<input type="number" step="0.01" min="0" placeholder="Unknown conc. (mg/mL)" style="max-width:220px" aria-label="Unknown concentration in mg per mL">');
+      row.appendChild(inp);
+      row.appendChild(btn("Check unknown", function () {
+        var est = parseFloat(inp.value);
+        if (!isFinite(est) || est < 0) return L.toast("Enter your estimate in mg/mL first.");
+        var err = Math.abs(est - UNKNOWN) / UNKNOWN;
+        var score = err <= 0.05 ? 100 : err <= 0.10 ? 85 : err <= 0.20 ? 65 : 40;
+        finish(api, "Bradford Standard Curve", score,
+          "True unknown: " + UNKNOWN.toFixed(2) + " mg/mL. You estimated " + est.toFixed(2) + " mg/mL (" + Math.round(err * 100) + "% off). " +
+          "Fit: slope " + fit.slope.toFixed(3) + ", intercept " + fit.intercept.toFixed(3) + ", R² = " + fit.r2.toFixed(3) + ". " +
+          (offLine.length ? "Your curve was pulled off by the pipetting error(s) above — with correct 100 µL volumes every standard lands on the line. " : "Clean curve, clean read. ") +
+          "See also: Guided Experiment 8, Bradford Protein Assay.");
+      }, "primary"));
+      resultsArea.appendChild(row);
+      resultsArea.appendChild(el('<p class="muted">Read the unknown off the curve: find its A595 (' + s.A[6].toFixed(3) + ') on the y-axis, go across to the line, then down to mg/mL.</p>'));
+    }
+    function refreshSteps() {
+      var filled = s.filled.filter(function (x) { return x != null; }).length;
+      var reag = s.reagent.filter(function (x) { return x; }).length;
+      if (filled < 7) api.setStep("Fill all 7 cuvettes: 6 standards + the unknown (" + filled + "/7 filled).", "Use 100 µL per cuvette — the wrong volume changes that cuvette's absorbance.");
+      else if (reag < 7) api.setStep("Add Bradford reagent to every cuvette (" + reag + "/7 done).", "The dye binds protein and turns blue — more protein, deeper blue, higher A595.");
+      else api.setStep("All cuvettes ready — press “Read all A595”.", "The blank (0 mg/mL standard) sets the baseline; the curve turns absorbance into concentration.");
+    }
+    api._showMe = function () {
+      if (s.read) { api.hintEl.textContent = "Show me: read the unknown's A595 off the fitted line — across from the gold dot, then down to mg/mL."; return; }
+      var next = s.filled.findIndex(function (x) { return x == null; });
+      if (next >= 0) { highlight(cuvZones[next]); api.hintEl.textContent = "Show me: fill the " + LABELS[next] + " cuvette next (drag its vial here)."; }
+      else { highlight(readBtn); api.hintEl.textContent = "Show me: every cuvette has reagent — press “Read all A595”."; }
+    };
+    api.setStep("Fill all 7 cuvettes: 6 standards + the unknown (0/7 filled).", "Use 100 µL per cuvette — the wrong volume changes that cuvette's absorbance.");
+  }
+
   var GAMES_IMPL = {
     titration: gameTitration,
     pipette: gamePipette,
@@ -1135,8 +1597,11 @@
     spectro: gameSpectro,
     gram: gameGram,
     pcr: gamePCR,
-    extraction: gameExtraction
+    extraction: gameExtraction,
+    centrifuge: gameCentrifuge,
+    dilution: gameDilution,
+    bradford: gameBradford
   };
 
-  window.LaboraPlay = { render: render };
+  window.LaboraPlay = { render: render, _debug: function () { return debugState; } };
 })();

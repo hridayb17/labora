@@ -139,10 +139,11 @@ git push -u origin main
 | `auth.js` | Accounts UI + sync (sign up/login/logout, server-wins merge, local fallback) |
 | `server.js` | Node/Express backend: static frontend + `/api/auth`, `/api/data`, `/api/health` |
 | `db.js` | Data layer: Postgres when `DATABASE_URL` is set, local SQLite otherwise |
-| `playlab.js` | Play Lab: 7 drag-and-drop games |
+| `playlab.js` | Play Lab: 10 drag-and-drop games |
 | `instruments.js` | Virtual Lab: 12 simulated instruments |
 | `experiments.js` | Guided experiments: 10 experiments |
-| `analyse.js` | Gel Scan, R Code Lab, Toolkit, Molecular View, quiz |
+| `analyze.js` | Gel Scan, R Code Lab, Toolkit, Molecular View, quiz |
+| `daily.js` | Everyday features: Daily Lab Challenge, Concept of the Day, Quick Drills |
 | `work.js` | "My work" modules: Calendar, Notebook, Projects, Profile (+ Home "Next up") |
 | `package.json` | Dependencies (`express`, `bcryptjs`, `jsonwebtoken`, `pg`) + `start` script |
 | `package-lock.json` | Locked dependency versions (commit this) |
