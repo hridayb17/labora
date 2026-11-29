@@ -1161,25 +1161,111 @@
     var rotor = el('<div class="rotor"><div class="rotor-disc"></div><div class="rotor-hub">4,000<br>rpm</div></div>');
     var rotorStatus = el('<div class="rotor-status">Rotor empty — load all six tubes.</div>');
     var zones = [];
+    var suppressZoneClickUntil = 0; // a click right after a tube drag must not re-select
+    function renderSlot(i) {
+      var z = zones[i], t = s.slots[i];
+      if (!z) return;
+      z.querySelector(".zone-status").textContent = t ? t.id + " · " + t.mass.toFixed(1) + " g ✓" : "Empty";
+      z.querySelector(".rotor-tube").textContent = t ? "🧪 " + t.mass.toFixed(1) + " g" : "—";
+    }
+    function clearRotorSelection() {
+      if (selected && selected.el) selected.el.style.outline = "";
+      selected = null;
+    }
+    // One drop handler for every path into a slot: rack drag/tap, rotor tap,
+    // and rotor drag. A rack tube only loads into an empty slot; a tube
+    // already in the rotor swaps with (or moves into) the target slot.
+    function onRotorDrop(d, targetZone) {
+      var target = targetZone._slot;
+      if (s.spinning) return L.toast("The rotor is spinning — wait for it to stop.");
+      if (!d) return;
+      if (d.kind === "tube") {
+        if (s.slots[target]) return L.toast("Slot " + (target + 1) + " is already loaded. Tap a loaded tube, then tap another slot, to swap them.");
+        s.slots[target] = d;
+        if (rackItems[d.id]) rackItems[d.id].style.display = "none";
+        renderSlot(target);
+        refreshRotor();
+      } else if (d.kind === "rotor-tube") {
+        var from = d.slot;
+        if (from === target) { clearRotorSelection(); L.toast("Tube " + s.slots[from].id + " stays in Slot " + (from + 1) + "."); return; }
+        var a = s.slots[from], b = s.slots[target];
+        if (!a) return;
+        s.slots[target] = a; s.slots[from] = b;
+        renderSlot(from); renderSlot(target);
+        clearRotorSelection();
+        refreshRotor();
+        L.toast(b ? "Swapped Tube " + a.id + " (Slot " + (from + 1) + ") with Tube " + b.id + " (Slot " + (target + 1) + ")." : "Moved Tube " + a.id + " from Slot " + (from + 1) + " to Slot " + (target + 1) + ".");
+      }
+    }
+    // Pointer drag for a loaded tube: drag it onto another slot to swap/move.
+    // (Rack tubes already drag via makeItem; loaded tubes are text inside a
+    // zone, so they need their own drag — previously a drag only displaced
+    // the slot visually and nothing swapped.)
+    function enableTubeDrag(tubeEl, slot) {
+      var startX = 0, startY = 0, clone = null, dragging = false;
+      tubeEl.addEventListener("pointerdown", function (e) {
+        if (!s.slots[slot] || s.spinning) return;
+        startX = e.clientX; startY = e.clientY; dragging = false;
+      });
+      tubeEl.addEventListener("pointermove", function (e) {
+        if (startX === 0 && startY === 0) return;
+        if (!dragging && Math.hypot(e.clientX - startX, e.clientY - startY) < 8) return;
+        if (!dragging) {
+          dragging = true;
+          clone = tubeEl.cloneNode(true);
+          clone.style.cssText = "position:fixed;z-index:9999;pointer-events:none;opacity:0.85;transform:translate(-50%,-50%);margin:0;";
+          document.body.appendChild(clone);
+          tubeEl.style.opacity = "0.35";
+        }
+        clone.style.left = e.clientX + "px"; clone.style.top = e.clientY + "px";
+      });
+      function end(e) {
+        if (!dragging) { startX = 0; startY = 0; return; }
+        var x = e.clientX, y = e.clientY;
+        if (clone) clone.remove();
+        tubeEl.style.opacity = "";
+        startX = 0; startY = 0; dragging = false;
+        suppressZoneClickUntil = Date.now() + 300;
+        var t = document.elementFromPoint(x, y);
+        var z = t && t.closest ? t.closest("[data-zone]") : null;
+        if (z && z._handler) z._handler({ kind: "rotor-tube", slot: slot }, z);
+        else L.toast("Drop missed — release the tube right on its target slot. Try again.");
+      }
+      tubeEl.addEventListener("pointerup", end);
+      tubeEl.addEventListener("pointercancel", function () {
+        if (clone) clone.remove(); tubeEl.style.opacity = ""; startX = 0; startY = 0; dragging = false;
+      });
+    }
     for (var i = 0; i < 6; i++) {
       (function (slot) {
         var ang = (slot * 60 - 90) * Math.PI / 180;
         var left = 50 + 36 * Math.cos(ang), top = 50 + 36 * Math.sin(ang);
-        var z = makeZone("Slot " + (slot + 1), function (d) {
+        // Custom zone (not makeZone): tapping a loaded slot must SELECT that
+        // tube for swapping, and makeZone's click handler only drops a
+        // tap-selected rack item — it has no select-a-loaded-tube path.
+        var z = el('<div data-zone="1" class="dropzone pl-zone rotor-slot"><span class="pl-zone-label">Slot ' + (slot + 1) + '</span><div class="rotor-tube">—</div><div class="zone-status">Empty</div></div>');
+        z._slot = slot;
+        z._handler = function (d, zone) { onRotorDrop(d, zone); };
+        L.dropZone(z, function (data) { onRotorDrop(data, z); });
+        z.addEventListener("click", function () {
+          if (Date.now() < suppressZoneClickUntil) return;
           if (s.spinning) return L.toast("The rotor is spinning — wait for it to stop.");
-          if (s.slots[slot]) return L.toast("Slot " + (slot + 1) + " is already loaded. Use Reset rotor to start over.");
-          if (d.kind !== "tube") return;
-          s.slots[slot] = d;
-          if (rackItems[d.id]) rackItems[d.id].style.display = "none";
-          z.querySelector(".zone-status").textContent = d.id + " · " + d.mass.toFixed(1) + " g ✓";
-          z.querySelector(".rotor-tube").textContent = "🧪 " + d.mass.toFixed(1) + " g";
-          refreshRotor();
+          if (selected) {
+            var sd = selected.data;
+            clearRotorSelection();
+            onRotorDrop(sd, z);
+          } else if (s.slots[slot]) {
+            selected = { data: { kind: "rotor-tube", slot: slot }, el: z };
+            z.style.outline = "3px solid #2a7fff";
+            L.toast("Selected Tube " + s.slots[slot].id + " in Slot " + (slot + 1) + " — tap another slot to swap it.");
+          } else {
+            L.toast("Tap a tube in the rack first, then tap this slot — or drag a tube here.");
+          }
         });
-        z.classList.add("rotor-slot");
         z.style.left = left + "%"; z.style.top = top + "%";
-        z.innerHTML = '<span class="pl-zone-label">Slot ' + (slot + 1) + '</span><div class="rotor-tube">—</div><div class="zone-status">Empty</div>';
         zones.push(z);
         rotor.appendChild(z);
+        enableTubeDrag(z.querySelector(".rotor-tube"), slot);
       })(i);
     }
     rotorWrap.appendChild(rotor);
@@ -1197,7 +1283,7 @@
       else if (loaded < 6) rotorStatus.textContent = loaded + " of 6 tubes loaded. Opposite slots must match: 1↔4, 2↔5, 3↔6.";
       else rotorStatus.textContent = "Rotor full. Check the balance, then spin.";
       api.setStep(loaded < 6 ? "Load all six tubes — opposite slots (1↔4, 2↔5, 3↔6) must have equal mass." : "Rotor full — press “Check balance”, then “Spin”.",
-        "Equal mass opposite each other cancels the wobble. A 1.0 g tube opposite a 2.0 g tube is 1.0 g out of balance.");
+        "Equal mass opposite each other cancels the wobble. A 1.0 g tube opposite a 2.0 g tube is 1.0 g out of balance. Wrong spot? Tap a loaded tube, then tap another slot — or drag it there — to swap them.");
     }
     var checkBtn = btn("⚖️ Check balance", function () {
       var loaded = s.slots.filter(function (x) { return x; }).length;
@@ -1262,12 +1348,15 @@
 
   // ================= 9. SERIAL DILUTION & PLATING =================
   function gameDilution() {
-    var api = shell("🧫 Serial Dilution & Plating", "Dilute an E. coli culture 10-fold, five times, then plate the countable dilution and calculate CFU/mL. Model: each transfer moves the chosen volume into 900 µL of broth; an unmixed tube transfers only half the expected cells. Assumption: cells are evenly mixed only after you mix; 100 µL is plated per plate.");
-    api._gameId = "dilution";
+    // Single source of truth: the stock concentration is generated ONCE here,
+    // and the intro displays that same value — it can never disagree with
+    // the "true concentration" the scoring compares against.
     var TRUE_CFU = [2.4e6, 4.2e7, 8.0e6, 1.5e7][Math.floor(Math.random() * 4)];
+    function fmtCFU(x) { if (x >= 1e6) return (x / 1e6).toFixed(1) + " × 10⁶"; if (x >= 1e3) return (x / 1e3).toFixed(1) + " × 10³"; return String(Math.round(x)); }
+    var api = shell("🧫 Serial Dilution & Plating", "Dilute an E. coli culture (stock " + fmtCFU(TRUE_CFU) + " CFU/mL) 10-fold, five times, then plate the countable dilution and calculate CFU/mL. Model: each transfer moves the chosen volume into 900 µL of broth; an unmixed tube transfers only half the expected cells. Assumption: cells are evenly mixed only after you mix; 100 µL is plated per plate.");
+    api._gameId = "dilution";
     var s = { conc: [null, null, null, null, null], mixed: [false, false, false, false, false], unmixed: [false, false, false, false, false], wrongVol: [false, false, false, false, false], vol: 100, step: 0, phase: "dilute", plates: [], selectedPlate: -1 };
     debugState.dilution = { TRUE_CFU: TRUE_CFU, s: s, colonyCount: null };
-    function fmtCFU(x) { if (x >= 1e6) return (x / 1e6).toFixed(1) + " × 10⁶"; if (x >= 1e3) return (x / 1e3).toFixed(1) + " × 10³"; return String(Math.round(x)); }
     var benchScene = el('<div class="bench-scene"></div>');
     var itemsRow = el('<div class="bench-items"></div>');
     var pipItem = makeItem("💉 Pipette — transfer (set volume below)", { kind: "pipette" });
@@ -1529,7 +1618,10 @@
       var fit = linReg(xs, ys);
       var rows = "";
       for (var i = 0; i < 7; i++) {
-        rows += "<tr><td>" + LABELS[i] + "</td><td>" + s.filled[i].toFixed(2) + "</td><td>" + s.volUsed[i] + " µL</td><td>" + s.A[i].toFixed(3) + "</td></tr>";
+        // The unknown's true concentration stays hidden ("?") until the
+        // player submits an estimate — printing it here gave the answer away.
+        var concCell = (i === 6) ? '<span class="brad-unknown-conc">?</span>' : s.filled[i].toFixed(2);
+        rows += "<tr><td>" + LABELS[i] + "</td><td>" + concCell + "</td><td>" + s.volUsed[i] + " µL</td><td>" + s.A[i].toFixed(3) + "</td></tr>";
       }
       // SVG scatter + fitted line (x: 0–1.1 mg/mL, y: 0–1.0 A)
       var W = 320, H = 220, ML = 36, MB = 28, MT = 10, MR = 10;
@@ -1563,6 +1655,9 @@
       row.appendChild(btn("Check unknown", function () {
         var est = parseFloat(inp.value);
         if (!isFinite(est) || est < 0) return L.toast("Enter your estimate in mg/mL first.");
+        // Now that the estimate is in, reveal the unknown's true value in the table.
+        var unkCell = resultsArea.querySelector(".brad-unknown-conc");
+        if (unkCell) unkCell.textContent = UNKNOWN.toFixed(2);
         var err = Math.abs(est - UNKNOWN) / UNKNOWN;
         var score = err <= 0.05 ? 100 : err <= 0.10 ? 85 : err <= 0.20 ? 65 : 40;
         finish(api, "Bradford Standard Curve", score,
