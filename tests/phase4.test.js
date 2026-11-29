@@ -537,10 +537,10 @@ test('clean load from the real index.html: Lab Builder section, hosts and module
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /id="sec-builder"/, 'Lab Builder page section exists');
   assert.match(html, /id="builder"/, 'Lab Builder host exists');
-  assert.match(html, /builder\.js\?v=2\.1\.2/, 'builder script is tagged with the current version');
+  assert.match(html, /builder\.js\?v=2\.2\.0/, 'builder script is tagged with the current version');
   assert.match(html, /data-nav="builder"/, 'Lab Builder is in the navigation');
-  assert.match(html, /v2\.1\.2 — 2026-11-28/, 'footer still shows v2.1.2 — the version was not bumped');
-  assert.doesNotMatch(html, /2\.2\.0/, 'no 2.2.0 version tag anywhere yet');
+  assert.match(html, /v2\.2\.0 — 2026-11-28/, 'footer shows v2.2.0');
+  assert.match(html, /2\.2\.0/, 'version tag 2.2.0 is present');
 
   const dom = new JSDOM(html, { url: 'http://localhost:3000/', runScripts: 'dangerously' });
   const { window } = dom;
