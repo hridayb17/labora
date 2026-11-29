@@ -1,4 +1,4 @@
-// Labora Play Lab — 10 drag-and-drop bench games (client-side only, no Lab AI).
+// Labora Play Lab — 15 drag-and-drop bench games (client-side only, no Lab AI).
 // Uses Labora.makeDraggable / Labora.dropZone (HTML5 drag) + Pointer Events
 // touch drag + tap-to-place button fallbacks. Scoring 0-100, +15 XP on completion.
 (function () {
@@ -98,6 +98,85 @@
     setTimeout(function () { node.style.boxShadow = ""; }, 2500);
   }
 
+  // ---------- shared models (same numbers as the instruments) ----------
+  // Gel migration (0-100 scale): dist = 95 - 38*log10(bp/100).
+  // 100 bp -> 95, 250 bp -> 80, 500 bp -> 68, 1000 bp -> 57, 2000 bp -> 46,
+  // 3000 bp -> 39. The Gel game uses this same function.
+  function gelMig(bp) { return Math.round(95 - 38 * Math.log10(bp / 100)); }
+  // Micropipette ranges, as in the Micropipette instrument.
+  var PIPETTE_RANGES = { P20: [2, 20], P200: [20, 200], P1000: [100, 1000] };
+  function pipetteInRange(model, vol) {
+    var r = PIPETTE_RANGES[model];
+    return !!r && vol >= r[0] && vol <= r[1];
+  }
+  // Analytical balance: readability 0.0001 g, net = gross - tare.
+  // (Same rounding as the Analytical Balance instrument.)
+  function balanceNet(gross, tare) { return parseFloat((Math.round((gross - tare) / 0.0001) * 0.0001).toFixed(4)); }
+  // pH electrode (25 C, as in the pH Meter instrument): offset +8 mV,
+  // true slope 57.5 mV/pH, ideal Nernst slope 59.16 mV/pH.
+  function phVoltage(ph) { return 8 - 57.5 * (ph - 7); }
+  function phReadTwoPoint(buf1, buf2, sampleMv) { // buf: {ph, mv}
+    var slope = -(buf2.mv - buf1.mv) / (buf2.ph - buf1.ph);
+    var offset = buf1.mv + slope * (buf1.ph - 7);
+    return 7 - (sampleMv - offset) / slope;
+  }
+  function phReadSingle(buf, sampleMv) { // one buffer only: slope assumed ideal
+    var offset = buf.mv + 59.16 * (buf.ph - 7);
+    return 7 - (sampleMv - offset) / 59.16;
+  }
+  // Scoring by relative error (0 = exact) and by absolute error.
+  function scoreRelErr(relErr) {
+    return relErr === 0 ? 100 : relErr <= 0.05 ? 90 : relErr <= 0.10 ? 75 : relErr <= 0.25 ? 50 : 25;
+  }
+  function scoreAbsErr(absErr, bands) { // bands: [[maxErr, score], ...] ascending
+    for (var i = 0; i < bands.length; i++) if (absErr <= bands[i][0]) return bands[i][1];
+    return bands[bands.length - 1][1];
+  }
+
+  // Shared multiple-choice panel for the quiz-style games: each option is
+  // a draggable chip (makeItem) dropped on an answer zone; tapping a chip
+  // then the zone works too, and every chip also has a "Choose" button.
+  // onPick(opt, panel) decides what happens; panel.lock() disables the
+  // options once the question is settled. A wrong answer in a retry game
+  // simply does not lock, so the player can try again.
+  function choicePanel(question, options, onPick) {
+    var panel = el('<div class="pl-panel"><p>' + question + "</p></div>");
+    var chipsRow = el('<div class="bench-items"></div>');
+    var zone = makeZone("Answer — drop your choice here, or tap a choice then tap here", function (d) {
+      if (panel._answered || !d || !d.opt) return;
+      onPick(d.opt, panel);
+    });
+    options.forEach(function (opt) {
+      chipsRow.appendChild(makeItem(opt.label, { kind: "choice", opt: opt }));
+    });
+    panel.appendChild(chipsRow);
+    panel.appendChild(zone);
+    var btnRow = el('<div class="row"></div>');
+    var chooseBtns = [];
+    options.forEach(function (opt) {
+      var b = btn("Choose: " + opt.short, function () {
+        if (panel._answered) return;
+        onPick(opt, panel);
+      });
+      b.classList.add("pl-choose-btn");
+      b.dataset.opt = opt.id;
+      chooseBtns.push(b);
+      btnRow.appendChild(b);
+    });
+    panel.appendChild(btnRow);
+    var fb = el('<p class="pl-choice-fb" style="margin-top:8px"></p>');
+    panel.appendChild(fb);
+    panel._fb = fb;
+    panel.lock = function () {
+      panel._answered = true;
+      chooseBtns.forEach(function (b) { b.disabled = true; });
+      var chips = panel.querySelectorAll(".pl-item");
+      for (var i = 0; i < chips.length; i++) { chips[i].style.opacity = "0.45"; chips[i].style.pointerEvents = "none"; }
+    };
+    panel.say = function (html) { fb.innerHTML = html; };
+    return panel;
+  }
+
   // Stage shell shared by every game.
   // Returns {stage, stepEl, hintEl, bench, controls, scoreEl}
   function shell(title, intro) {
@@ -168,7 +247,12 @@
     { id: "extraction", icon: "🧪", title: "DNA Extraction", desc: "Lyse, bind, wash and elute — then judge your yield and A260/A280 purity." },
     { id: "centrifuge", icon: "⚖️", title: "Centrifuge Balancing", desc: "Load six tubes into the rotor so opposite positions have equal mass — then spin without a wobble." },
     { id: "dilution", icon: "🧫", title: "Serial Dilution & Plating", desc: "Do a 10-fold serial dilution, plate the countable dilution, and calculate CFU/mL." },
-    { id: "bradford", icon: "📊", title: "Bradford Standard Curve", desc: "Pipette BSA standards, add Bradford reagent, read A595 and find your unknown from the curve." }
+    { id: "bradford", icon: "📊", title: "Bradford Standard Curve", desc: "Pipette BSA standards, add Bradford reagent, read A595 and find your unknown from the curve." },
+    { id: "equip-id", icon: "🧰", title: "Equipment Identification", desc: "Five timed rounds: read the clue and name the instrument — descriptions first, then use-cases only.", isNew: true },
+    { id: "measure", icon: "🎯", title: "Measurement Accuracy", desc: "Hit a target volume, mass and pH with the pipette, balance and pH meter — scored on how close you get.", isNew: true },
+    { id: "micro-id", icon: "🔍", title: "Microscopy Identification", desc: "Identify four specimens from their labelled views and pick the objective that fits the field of view.", isNew: true },
+    { id: "gel-puzzle", icon: "🧩", title: "Gel Interpretation Puzzle", desc: "A plasmid digest on a gel: find the uncut plasmid, size the fragments and judge whether the digest worked.", isNew: true },
+    { id: "troubleshoot", icon: "🕵️", title: "Troubleshooting Mystery", desc: "Three failed experiments, three sets of clues — pick the most likely cause from the evidence.", isNew: true }
   ];
 
   function render() {
@@ -176,7 +260,7 @@
     list.innerHTML = "";
     GAMES.forEach(function (g) {
       var c = el(
-        '<div class="card game-card" role="button" tabindex="0" aria-label="Play ' + g.title + '"><h3>' + g.icon + " " + g.title + "</h3><p>" + g.desc + "</p></div>"
+        '<div class="card game-card' + (g.isNew ? " game-new" : "") + '" role="button" tabindex="0" aria-label="Play ' + g.title + '"><h3>' + g.icon + " " + g.title + "</h3><p>" + g.desc + "</p></div>"
       );
       c.appendChild(btn("▶ Play " + g.title, function () { openGame(g.id); }, "primary game-play-btn"));
       c.addEventListener("click", function (e) { if (e.target.closest("button")) return; openGame(g.id); });
@@ -413,8 +497,8 @@
     api._gameId = "gel";
     var s = { loaded: {}, plugged: false, running: false, t: 0, stopped: false, bandAt: 0 };
     var LADDER = [100, 250, 500, 1000];
-    // migration (0-100 scale): dist = 95 - 38*log10(bp/100)... calibrate: 100bp->95, 1000bp->57, 2000bp->46
-    function mig(bp) { return Math.round(95 - 38 * Math.log10(bp / 100)); }
+    // migration (0-100 scale) — see the shared gelMig above.
+    function mig(bp) { return gelMig(bp); }
     function zoneStatus(zone, text) { var st = zone.querySelector(".zone-status"); if (st) st.textContent = text; }
     // --- Visual bench: gel box with wells on top and lanes running down ---
     var benchScene = el('<div class="bench-scene"></div>');
@@ -1685,6 +1769,773 @@
     api.setStep("Fill all 7 cuvettes: 6 standards + the unknown (0/7 filled).", "Use 100 µL per cuvette — the wrong volume changes that cuvette's absorbance.");
   }
 
+  // ================= 11. EQUIPMENT IDENTIFICATION =================
+  // Five timed rounds (30 s each, 20 points per round, −5 per wrong pick).
+  // Only instruments that exist in Labora appear; clues use the registry
+  // descriptions and the instruments' own defined models. Rounds get
+  // harder: descriptions first, then use-cases with no name given.
+  var EQUIP_ID_ROUNDS = [
+    { id: "microscope", name: "Microscope", icon: "🔬",
+      clue: "Discipline: cell biology. “Compound light microscope — objectives, focus, illumination, stage and specimen identification.”",
+      why: "Objectives, focus and specimens — that is the Microscope.",
+      nudge: "Which instrument has objectives and a stage you move the specimen on?",
+      options: ["Microscope", "Spectrophotometer", "Centrifuge", "pH Meter"] },
+    { id: "pipette", name: "Micropipette", icon: "💉",
+      clue: "Discipline: molecular biology. “P20 / P200 / P1000 air-displacement pipettes, with tip attachment and tube volumes.”",
+      why: "P20 / P200 / P1000 with tips and tubes — that is the Micropipette.",
+      nudge: "Which instrument is named by its volume range — P20, P200, P1000?",
+      options: ["Micropipette", "Analytical Balance", "Vortex Mixer", "Gel Electrophoresis"] },
+    { id: "spectro", name: "Spectrophotometer", icon: "🔬",
+      clue: "You blanked with water, read A260 = 0.50, and want the DNA concentration from Beer–Lambert (A = ε·c·l). Which instrument did you just use?",
+      why: "Blanking, absorbance and Beer–Lambert — that is the Spectrophotometer.",
+      nudge: "Which instrument reads absorbance and turns it into concentration?",
+      options: ["Spectrophotometer", "pH Meter", "Microscope", "Distillation Apparatus"] },
+    { id: "centrifuge", name: "Centrifuge", icon: "⚖️",
+      clue: "Your protocol says 10,000 ×g, but the rotor setting is in rpm. Which instrument turns rpm and rotor radius into relative centrifugal force (RCF = 1.118 × 10⁻⁵ × r × rpm²)?",
+      why: "rpm and rotor radius into ×g — that is the Centrifuge.",
+      nudge: "Which instrument spins tubes, where rpm alone does not define the force?",
+      options: ["Centrifuge", "Vortex Mixer", "Water Bath", "Gram Staining"] },
+    { id: "phmeter", name: "pH Meter", icon: "🧪",
+      clue: "Two buffers first — pH 7.00 and pH 4.00 — then the sample. The readout is a slope in mV per pH unit, judged against the ideal Nernst slope of 59.16 mV/pH at 25 °C. Which instrument?",
+      why: "Two-buffer calibration and a slope in mV/pH — that is the pH Meter.",
+      nudge: "Which instrument is calibrated with buffers and reads a slope against the Nernst slope?",
+      options: ["pH Meter", "Analytical Balance", "Spectrophotometer", "Titration"] }
+  ];
+  function gameEquipId() {
+    var api = shell("🧰 Equipment Identification", "Five rounds, 30 seconds each. Read the clue, then drag the right instrument name onto the answer zone — or tap a name, then the zone, or use a Choose button. Rounds get harder: descriptions first, then use-cases only. Every instrument here exists in Labora.");
+    api._gameId = "equip-id";
+    var s = { round: 0, wrong: 0, score: 0, tLeft: 30 };
+    debugState.equipId = { ROUNDS: EQUIP_ID_ROUNDS, s: s, options: null };
+    var timerEl = el('<div class="pl-readout"></div>');
+    var roundArea = el('<div class="equip-round"></div>');
+    api.bench.appendChild(timerEl);
+    api.bench.appendChild(roundArea);
+    function refreshTimer() {
+      timerEl.innerHTML = "Round <strong>" + (s.round + 1) + " of 5</strong> · Score so far: <strong>" + s.score + "</strong> · Time left: <strong>" + s.tLeft + " s</strong>";
+    }
+    var timer = regTimer(setInterval(tickTimer, 1000));
+    debugState.equipId.tick = tickTimer; // test hook: one round-clock tick
+    function tickTimer() {
+      if (api.finished) return;
+      s.tLeft -= 1;
+      if (s.tLeft <= 0) timeoutRound();
+      else refreshTimer();
+    }
+    function nextButton(label, fn) {
+      var b = btn(label, fn, "primary");
+      roundArea.appendChild(b);
+      return b;
+    }
+    function timeoutRound() {
+      var round = EQUIP_ID_ROUNDS[s.round];
+      var panel = roundArea.querySelector(".pl-panel");
+      if (panel) { panel.say("⏱ Time up — the answer was the <strong>" + round.name + "</strong>. " + round.why); if (panel.lock) panel.lock(); }
+      s.wrong = 0;
+      nextButton(s.round >= 4 ? "See results →" : "Next round →", advance);
+      refreshTimer();
+    }
+    function advance() {
+      if (s.round >= 4) { finishGame(); return; }
+      s.round += 1; s.wrong = 0; s.tLeft = 30;
+      renderRound();
+    }
+    function finishGame() {
+      clearInterval(timer);
+      var summary = "You scored " + s.score + " / 100 across five rounds (20 points per round, −5 per wrong pick, 0 if the 30 s ran out). " +
+        "Rounds: Microscope, Micropipette, Spectrophotometer, Centrifuge, pH Meter — every clue came from that instrument's registry description or its defined model.";
+      finish(api, "Equipment Identification", s.score, summary);
+    }
+    function renderRound() {
+      var round = EQUIP_ID_ROUNDS[s.round];
+      roundArea.innerHTML = "";
+      var opts = round.options.map(function (n) {
+        return { id: n.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label: n, short: n, name: n };
+      });
+      debugState.equipId.options = opts;
+      var panel = choicePanel("Round " + (s.round + 1) + " of 5 — " + round.clue, opts, function (opt, p) {
+        if (opt.name === round.name) {
+          var pts = Math.max(0, 20 - 5 * s.wrong);
+          s.score += pts;
+          p.say("✓ Correct — " + round.why + " (+" + pts + " points" + (s.wrong ? ", after " + s.wrong + " wrong pick" + (s.wrong > 1 ? "s" : "") : ", first try") + ").");
+          p.lock();
+          nextButton(s.round >= 4 ? "See results →" : "Next round →", advance);
+          refreshTimer();
+        } else {
+          s.wrong += 1;
+          p.say("✗ Not the " + opt.name + ". " + round.nudge + " (−5 points if you still get this round; " + Math.max(0, 20 - 5 * s.wrong) + " left for it.)");
+        }
+      });
+      roundArea.appendChild(panel);
+      api.setStep("Round " + (s.round + 1) + " of 5 — identify the instrument from the clue.", round.nudge);
+      refreshTimer();
+    }
+    api._showMe = function () {
+      var round = EQUIP_ID_ROUNDS[s.round];
+      var chips = roundArea.querySelectorAll(".pl-item");
+      for (var i = 0; i < chips.length; i++) {
+        if (chips[i].textContent.indexOf(round.name) >= 0) highlight(chips[i]);
+      }
+      api.hintEl.textContent = "Show me: the answer is the " + round.name + " — drag its name onto the answer zone (or tap it, then tap the zone).";
+    };
+    renderRound();
+  }
+
+  // ================= 12. MEASUREMENT ACCURACY =================
+  // Three tasks, one per instrument, each scored on accuracy against a
+  // target. Every number comes from the instrument's defined model:
+  // pipette ranges P20 2–20 / P200 20–200 / P1000 100–1000 µL; balance
+  // capacity 220 g, readability 0.0001 g, defined item masses; pH
+  // electrode offset +8 mV, true slope 57.5 mV/pH, ideal 59.16 mV/pH.
+  var MEASURE_BALANCE_ITEMS = [
+    { id: "boat", name: "Empty weighing boat", mass: 12.3456 },
+    { id: "nacl", name: "Sodium chloride sample", mass: 2.5000 },
+    { id: "paper", name: "Weighing paper", mass: 0.8500 },
+    { id: "beaker", name: "Empty 100 mL beaker", mass: 45.6789 },
+    { id: "glucose", name: "Glucose sample", mass: 5.0000 }
+  ];
+  function gameMeasure() {
+    var api = shell("🎯 Measurement Accuracy", "Three bench tasks, one per instrument. Set each instrument as close to the target as you can — the score is the accuracy of what you actually deliver. Targets: a pipette volume, a balance mass of 2.5000 g of NaCl, and the pH of vinegar (2.40).");
+    api._gameId = "measure";
+    var TARGETS = [50, 150, 750];
+    var targetVol = TARGETS[Math.floor(Math.random() * TARGETS.length)];
+    var scores = { pipette: null, balance: null, ph: null };
+    var notes = { pipette: "", balance: "", ph: "" };
+    var s = { task: 0, model: "P200", vol: 100, pan: [], tare: 0, buffers: [], phRead: null };
+    debugState.measure = { targetVol: targetVol, scores: scores, s: s };
+    var taskArea = el('<div class="measure-tasks"></div>');
+    var progEl = el('<div class="pl-readout"></div>');
+    api.bench.appendChild(progEl);
+    api.bench.appendChild(taskArea);
+    function refreshProg() {
+      function show(k) { return scores[k] == null ? "—" : scores[k] + " / 100"; }
+      progEl.innerHTML = "Task <strong>" + (s.task + 1) + " of 3</strong> · Pipette: <strong>" + show("pipette") + "</strong> · Balance: <strong>" + show("balance") + "</strong> · pH meter: <strong>" + show("ph") + "</strong>";
+    }
+    function finishGame() {
+      var total = Math.round((scores.pipette + scores.balance + scores.ph) / 3);
+      var summary = "Pipette: " + notes.pipette + " Balance: " + notes.balance + " pH meter: " + notes.ph +
+        " Overall score is the mean of the three tasks.";
+      finish(api, "Measurement Accuracy", total, summary);
+    }
+    function nextBtn(label, fn) {
+      var b = btn(label, fn, "primary");
+      taskArea.appendChild(b);
+      return b;
+    }
+
+    // --- Task 1: pipette ---
+    function taskPipette() {
+      taskArea.innerHTML = "";
+      var panel = el('<div class="pl-panel"><p><strong>Task 1 — Pipette.</strong> Deliver exactly <strong>' + targetVol + ' µL</strong>. ' +
+        "Pick the pipette model, set the dial, then aspirate and dispense. Ranges: P20 2–20 µL, P200 20–200 µL, P1000 100–1000 µL.</p></div>");
+      taskArea.appendChild(panel);
+      var modelRow = el('<div class="row"></div>');
+      var modelBtns = {};
+      ["P20", "P200", "P1000"].forEach(function (m) {
+        var r = PIPETTE_RANGES[m];
+        var b = btn(m + " (" + r[0] + "–" + r[1] + " µL)", function () {
+          s.model = m;
+          Object.keys(modelBtns).forEach(function (k) { modelBtns[k].classList.remove("primary"); });
+          b.classList.add("primary");
+          var nr = PIPETTE_RANGES[m];
+          slider.min = nr[0]; slider.max = nr[1];
+          s.vol = Math.max(nr[0], Math.min(nr[1], s.vol));
+          slider.value = s.vol; num.value = s.vol;
+          refreshDial();
+        }, m === s.model ? "primary" : "");
+        modelBtns[m] = b;
+        modelRow.appendChild(b);
+      });
+      taskArea.appendChild(modelRow);
+      var dial = el('<div class="pl-panel"><label>Volume dial: <strong class="vol-val">' + s.vol + ' µL</strong> (<span class="vol-model">P200</span>)</label><br>' +
+        '<input type="range" min="20" max="200" step="1" value="100" class="vol-slider" style="width:260px;max-width:100%;"> ' +
+        '<input type="number" min="2" max="1000" step="1" value="100" class="vol-num" style="max-width:110px" aria-label="Dial volume in microlitres"> µL ' +
+        '<button type="button" class="btn vol-minus">−10</button> <button type="button" class="btn vol-plus">+10</button></div>');
+      taskArea.appendChild(dial);
+      var slider = dial.querySelector(".vol-slider");
+      var num = dial.querySelector(".vol-num");
+      function refreshDial() {
+        dial.querySelector(".vol-val").textContent = s.vol + " µL";
+        dial.querySelector(".vol-model").textContent = s.model;
+      }
+      slider.addEventListener("input", function () { s.vol = +slider.value; num.value = s.vol; refreshDial(); });
+      num.addEventListener("input", function () {
+        var v = parseFloat(num.value);
+        if (!isFinite(v)) return;
+        var r = PIPETTE_RANGES[s.model];
+        s.vol = Math.max(r[0], Math.min(r[1], Math.round(v)));
+        slider.value = s.vol; refreshDial();
+      });
+      dial.querySelector(".vol-minus").addEventListener("click", function () {
+        var r = PIPETTE_RANGES[s.model];
+        s.vol = Math.max(r[0], s.vol - 10); slider.value = s.vol; num.value = s.vol; refreshDial();
+      });
+      dial.querySelector(".vol-plus").addEventListener("click", function () {
+        var r = PIPETTE_RANGES[s.model];
+        s.vol = Math.min(r[1], s.vol + 10); slider.value = s.vol; num.value = s.vol; refreshDial();
+      });
+      var fb = el('<p class="pl-choice-fb"></p>');
+      taskArea.appendChild(fb);
+      var done = btn("💉 Aspirate & dispense", function () {
+        var relErr = Math.abs(s.vol - targetVol) / targetVol;
+        var score = scoreRelErr(relErr);
+        scores.pipette = score;
+        var inRange = pipetteInRange(s.model, targetVol);
+        notes.pipette = "Target " + targetVol + " µL, delivered " + s.vol + " µL with the " + s.model +
+          " (" + Math.round(relErr * 100) + "% off, " + score + " / 100)." +
+          (inRange ? " The " + s.model + " covers the target." : " The " + s.model + " (" + PIPETTE_RANGES[s.model][0] + "–" + PIPETTE_RANGES[s.model][1] + " µL) cannot reach " + targetVol + " µL — pick the model whose range contains the target.");
+        fb.innerHTML = (score === 100 ? "✓ Exact — " : score >= 75 ? "✓ Close — " : "✗ Off target — ") + notes.pipette;
+        done.disabled = true;
+        Object.keys(modelBtns).forEach(function (k) { modelBtns[k].disabled = true; });
+        slider.disabled = true; num.disabled = true;
+        s.task = 1; refreshProg();
+        nextBtn("Next: balance →", taskBalance);
+      }, "primary");
+      taskArea.appendChild(done);
+      api.setStep("Task 1 of 3 — deliver exactly " + targetVol + " µL with the pipette.", "Pick the model whose range contains the target, then set the dial to the target exactly.");
+      refreshProg();
+    }
+
+    // --- Task 2: balance ---
+    function taskBalance() {
+      taskArea.innerHTML = "";
+      var panel = el('<div class="pl-panel"><p><strong>Task 2 — Balance.</strong> Weigh out <strong>2.5000 g of NaCl</strong>. ' +
+        "Drag items onto the pan (or tap an item, then the pan), tare the container, then weigh. Balance: capacity 220 g, readability 0.0001 g. " +
+        "Defined masses: boat 12.3456 g, NaCl sample 2.5000 g, weighing paper 0.8500 g, beaker 45.6789 g, glucose 5.0000 g.</p></div>");
+      taskArea.appendChild(panel);
+      var itemsRow = el('<div class="bench-items"></div>');
+      MEASURE_BALANCE_ITEMS.forEach(function (it) {
+        itemsRow.appendChild(makeItem("⚖️ " + it.name + " (" + it.mass.toFixed(4) + " g)", { kind: "balance-item", item: it }));
+      });
+      taskArea.appendChild(itemsRow);
+      var pan = makeZone("Pan — drop items here", function (d) {
+        if (d.kind !== "balance-item" || !d.item) return L.toast("Drop a weighable item onto the pan.");
+        if (s.pan.some(function (x) { return x.id === d.item.id; })) return L.toast(d.item.name + " is already on the pan.");
+        s.pan.push(d.item);
+        refreshPan();
+      });
+      pan.classList.add("pl-answer-zone");
+      taskArea.appendChild(pan);
+      var readout = el('<div class="pl-readout"></div>');
+      taskArea.appendChild(readout);
+      function gross() { var g = 0; s.pan.forEach(function (x) { g += x.mass; }); return g; }
+      function refreshPan() {
+        var g = gross();
+        var st = pan.querySelector(".pl-zone-label");
+        if (st) st.textContent = s.pan.length ? ("Pan: " + s.pan.map(function (x) { return x.name; }).join(", ")) : "Pan — drop items here";
+        readout.innerHTML = "Gross: <strong>" + g.toFixed(4) + " g</strong> · Tare: <strong>" + s.tare.toFixed(4) + " g</strong> · Net: <strong>" + balanceNet(g, s.tare).toFixed(4) + " g</strong> (target 2.5000 g)";
+      }
+      var btnRow = el('<div class="row"></div>');
+      MEASURE_BALANCE_ITEMS.forEach(function (it) {
+        btnRow.appendChild(btn("Add " + it.name, function () { pan._handler({ kind: "balance-item", item: it }, pan); }));
+      });
+      taskArea.appendChild(btnRow);
+      var fb = el('<p class="pl-choice-fb"></p>');
+      taskArea.appendChild(fb);
+      btnRow.appendChild(btn("⚖️ Tare (zero with container)", function () {
+        s.tare = gross();
+        fb.textContent = "Tared at " + s.tare.toFixed(4) + " g — the display now reads net mass only.";
+        refreshPan();
+      }));
+      btnRow.appendChild(btn("↺ Remove all from pan", function () { s.pan = []; s.tare = 0; refreshPan(); }));
+      var weighBtn = btn("📏 Weigh — record net mass", function () {
+        if (!s.pan.length) return L.toast("Put something on the pan first.");
+        var net = balanceNet(gross(), s.tare);
+        var absErr = Math.abs(net - 2.5);
+        var score = scoreAbsErr(absErr, [[0.0001, 100], [0.01, 90], [0.1, 70], [1, 50], [Infinity, 25]]);
+        scores.balance = score;
+        var hasBoat = s.pan.some(function (x) { return x.id === "boat"; });
+        var hasNacl = s.pan.some(function (x) { return x.id === "nacl"; });
+        notes.balance = "Net " + net.toFixed(4) + " g vs target 2.5000 g (" + score + " / 100)." +
+          (score === 100 ? " Correct by difference: 14.8456 g gross − 12.3456 g tare = 2.5000 g." :
+            (s.tare === 0 ? " You never tared — the net includes the container. Tare the boat first, then add the sample." :
+              (!hasBoat ? " No container was tared — weigh the NaCl in the boat, tared." :
+                (!hasNacl ? " The NaCl sample is not on the pan." : " The masses do not add up to 2.5000 g — check what is on the pan."))));
+        fb.innerHTML = (score === 100 ? "✓ Exact — " : score >= 70 ? "✓ Close — " : "✗ Off target — ") + notes.balance;
+        weighBtn.disabled = true;
+        s.task = 2; refreshProg();
+        nextBtn("Next: pH meter →", taskPH);
+      }, "primary");
+      taskArea.appendChild(weighBtn);
+      api.setStep("Task 2 of 3 — weigh out 2.5000 g of NaCl.", "Put the boat on the pan, tare it, then add the NaCl sample — net is gross minus tare.");
+      refreshPan(); refreshProg();
+    }
+
+    // --- Task 3: pH meter ---
+    function taskPH() {
+      taskArea.innerHTML = "";
+      var panel = el('<div class="pl-panel"><p><strong>Task 3 — pH meter.</strong> Measure the pH of <strong>vinegar</strong> (true pH 2.40 in this model). ' +
+        "Calibrate first: measure the pH 7.00 and pH 4.00 buffers, then the sample. Electrode: offset +8 mV, true slope 57.5 mV/pH; ideal Nernst slope 59.16 mV/pH at 25 °C. " +
+        "With one buffer only, the slope is assumed ideal — your reading will be off.</p></div>");
+      taskArea.appendChild(panel);
+      var readout = el('<div class="pl-readout"></div>');
+      taskArea.appendChild(readout);
+      var fb = el('<p class="pl-choice-fb"></p>');
+      taskArea.appendChild(fb);
+      function refreshPH() {
+        readout.innerHTML = "Buffers measured: <strong>" + (s.buffers.length ? s.buffers.map(function (b) { return "pH " + b.ph.toFixed(2) + " (" + b.mv.toFixed(1) + " mV)"; }).join(", ") : "none") + "</strong>" +
+          (s.phRead == null ? "" : " · Vinegar reads: <strong>pH " + s.phRead.toFixed(2) + "</strong> (true pH 2.40)");
+      }
+      var row = el('<div class="row"></div>');
+      [7, 4].forEach(function (ph) {
+        row.appendChild(btn("🧪 Measure pH " + ph.toFixed(2) + " buffer", function () {
+          if (s.buffers.some(function (b) { return b.ph === ph; })) return L.toast("pH " + ph.toFixed(2) + " buffer already measured.");
+          var mv = phVoltage(ph);
+          s.buffers.push({ ph: ph, mv: mv });
+          fb.textContent = "pH " + ph.toFixed(2) + " buffer: electrode reads " + mv.toFixed(1) + " mV.";
+          refreshPH();
+        }));
+      });
+      var sampleBtn = btn("🧪 Measure the vinegar sample", function () {
+        if (s.buffers.length === 0) return L.toast("Calibrate first — measure at least one buffer before the sample.");
+        var vSample = phVoltage(2.40);
+        var reading, method;
+        if (s.buffers.length >= 2) {
+          reading = phReadTwoPoint(s.buffers[0], s.buffers[1], vSample);
+          method = "two-point calibration";
+        } else {
+          reading = phReadSingle(s.buffers[0], vSample);
+          method = "single-point calibration (slope assumed ideal)";
+        }
+        s.phRead = reading;
+        var absErr = Math.abs(reading - 2.40);
+        var score = scoreAbsErr(absErr, [[0.001, 100], [0.05, 90], [0.15, 75], [0.3, 50], [Infinity, 25]]);
+        scores.ph = score;
+        refreshPH();
+        notes.ph = "Vinegar reads pH " + reading.toFixed(2) + " vs true 2.40 (" + score + " / 100) with " + method + "." +
+          (s.buffers.length >= 2 ? " Two-point calibration recovers the true slope (57.5 mV/pH) and offset (+8 mV), so the reading is exact." :
+            " With one buffer the slope is assumed to be the ideal 59.16 mV/pH, but the real electrode slope is 57.5 mV/pH — measure a second buffer for a real calibration.");
+        fb.innerHTML = (score === 100 ? "✓ Exact — " : score >= 75 ? "✓ Close — " : "✗ Off — ") + notes.ph;
+        sampleBtn.disabled = true;
+        s.task = 3; refreshProg();
+        nextBtn("See results →", finishGame);
+      }, "primary");
+      row.appendChild(sampleBtn);
+      taskArea.appendChild(row);
+      api.setStep("Task 3 of 3 — measure the pH of vinegar.", "Measure both buffers first: a two-point calibration gives the true slope and offset.");
+      refreshPH(); refreshProg();
+    }
+    api._showMe = function () {
+      if (s.task === 0) { api.hintEl.textContent = "Show me: pick the pipette whose range contains " + targetVol + " µL, then set the dial to exactly " + targetVol + " µL."; }
+      else if (s.task === 1) { api.hintEl.textContent = "Show me: put the boat on the pan, tare it, then add the NaCl sample — net = 14.8456 − 12.3456 = 2.5000 g."; }
+      else { api.hintEl.textContent = "Show me: measure the pH 7.00 buffer, then the pH 4.00 buffer, then the vinegar sample."; }
+    };
+    taskPipette();
+  }
+
+  // ================= 13. MICROSCOPY IDENTIFICATION =================
+  // Four specimens, the same labelled schematics as the Microscope
+  // instrument (cheek cells, onion epidermis, Elodea leaf, Gram-stained
+  // bacteria). Each round asks two things: identify the specimen, and
+  // pick the objective for the field of view. Model: total magnification
+  // = objective × 10× eyepiece; field of view ≈ 18,000 µm ÷ total
+  // magnification (4× → 4,500 µm, 10× → 1,800 µm, 40× → 450 µm,
+  // 100× → 180 µm); practical resolution ≈ 0.2 µm at 40×/100×, so
+  // ~1 µm bacteria only resolve at high power. 12.5 points per answer.
+  var MICRO_SPECIMENS = {
+    cheek: {
+      name: "Cheek cells (human)",
+      hint: "Large, flat, irregular cells with one nucleus each — scraped from the inside of a cheek. No cell wall, no chloroplasts.",
+      size: "about 60 µm across",
+      svg: '<svg viewBox="0 0 300 300" width="300" height="300" aria-label="Cheek cells schematic"><rect width="300" height="300" fill="#f7f2df"/>' +
+        '<polygon points="40,60 120,40 160,110 110,170 50,140" fill="#f3d9a4" stroke="#8a6d3b" stroke-width="2"/>' +
+        '<polygon points="150,50 240,70 260,150 190,180 160,120" fill="#f3d9a4" stroke="#8a6d3b" stroke-width="2"/>' +
+        '<polygon points="60,180 140,190 180,260 90,280 40,230" fill="#f3d9a4" stroke="#8a6d3b" stroke-width="2"/>' +
+        '<polygon points="190,190 270,200 280,270 210,290 180,240" fill="#f3d9a4" stroke="#8a6d3b" stroke-width="2"/>' +
+        '<circle cx="105" cy="105" r="14" fill="#b5533c"/><circle cx="205" cy="120" r="12" fill="#b5533c"/>' +
+        '<circle cx="110" cy="235" r="13" fill="#b5533c"/><circle cx="230" cy="240" r="11" fill="#b5533c"/>' +
+        '<text x="126" y="100" font-size="12" fill="#333">Nucleus</text>' +
+        '<text x="60" y="60" font-size="12" fill="#333">Cell membrane</text>' +
+        '<text x="150" y="270" font-size="12" fill="#333">Cytoplasm</text></svg>'
+    },
+    onion: {
+      name: "Onion epidermis",
+      hint: "Neat brick-like plant cells in rows, each with a cell wall and a nucleus — but no chloroplasts, so no green.",
+      size: "about 100 µm long",
+      svg: (function () {
+        var s2 = '<svg viewBox="0 0 300 300" width="300" height="300" aria-label="Onion epidermis schematic"><rect width="300" height="300" fill="#f7f2df"/>';
+        var x, y;
+        for (y = 0; y < 5; y++) for (x = 0; x < 5; x++) {
+          s2 += '<rect x="' + (20 + x * 52) + '" y="' + (25 + y * 50) + '" width="50" height="48" fill="#f2e7c9" stroke="#a08c5a" stroke-width="2"/>';
+        }
+        return s2 + '<ellipse cx="150" cy="150" rx="14" ry="9" fill="#b5533c"/>' +
+          '<text x="172" y="146" font-size="12" fill="#333">Nucleus</text>' +
+          '<text x="30" y="45" font-size="12" fill="#333">Cell wall</text>' +
+          '<text x="200" y="270" font-size="12" fill="#333">Cytoplasm</text></svg>';
+      })()
+    },
+    elodea: {
+      name: "Elodea leaf",
+      hint: "Plant leaf cells in rows, packed with green chloroplasts, with a large central vacuole pushing the cytoplasm to the edges.",
+      size: "about 50 µm long",
+      svg: (function () {
+        var s2 = '<svg viewBox="0 0 300 300" width="300" height="300" aria-label="Elodea leaf schematic"><rect width="300" height="300" fill="#f7f2df"/>';
+        var x, y;
+        for (y = 0; y < 4; y++) for (x = 0; x < 4; x++) {
+          s2 += '<rect x="' + (25 + x * 64) + '" y="' + (30 + y * 62) + '" width="62" height="60" fill="#dcecc8" stroke="#5a7d3a" stroke-width="2"/>';
+        }
+        var spots = [[60, 60], [110, 75], [160, 55], [220, 70], [80, 130], [140, 120], [200, 135], [250, 120], [70, 200], [130, 190], [190, 205], [240, 195], [100, 250], [170, 255], [230, 250]];
+        spots.forEach(function (p) { s2 += '<ellipse cx="' + p[0] + '" cy="' + p[1] + '" rx="9" ry="6" fill="#3f7d2c"/>'; });
+        return s2 + '<circle cx="150" cy="150" r="11" fill="#b5533c"/>' +
+          '<text x="168" y="146" font-size="12" fill="#333">Nucleus</text>' +
+          '<text x="60" y="50" font-size="12" fill="#333">Chloroplast</text>' +
+          '<text x="200" y="285" font-size="12" fill="#333">Cell wall · Vacuole (centre)</text></svg>';
+      })()
+    },
+    gram: {
+      name: "Gram-stained bacteria",
+      hint: "Tiny purple rods and round cocci — Gram-positive cells keep the purple crystal violet stain. Individual cells are only ~1 µm, so you need the 40× or 100× objective to see their shape.",
+      size: "about 1 µm",
+      svg: (function () {
+        var s2 = '<svg viewBox="0 0 300 300" width="300" height="300" aria-label="Gram-stained bacteria schematic"><rect width="300" height="300" fill="#f7f2df"/>';
+        var rods = [[50, 60, 20], [120, 50, -15], [200, 70, 35], [90, 120, 10], [170, 130, -25], [240, 140, 15], [60, 200, 30], [140, 210, -10], [210, 220, 20], [100, 260, 0], [180, 270, -30], [250, 250, 10]];
+        rods.forEach(function (r) {
+          s2 += '<g transform="rotate(' + r[2] + ' ' + r[0] + ' ' + r[1] + ')"><rect x="' + (r[0] - 16) + '" y="' + (r[1] - 6) + '" width="32" height="12" rx="6" fill="#6a3fb5"/></g>';
+        });
+        var cocci = [[90, 90], [150, 90], [230, 100], [60, 160], [200, 170], [120, 170], [260, 190], [90, 235], [170, 235], [240, 280], [40, 280]];
+        cocci.forEach(function (p) { s2 += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="7" fill="#6a3fb5"/>'; });
+        return s2 + '<text x="60" y="40" font-size="12" fill="#333">Rod (bacillus)</text>' +
+          '<text x="190" y="110" font-size="12" fill="#333">Coccus</text>' +
+          '<text x="120" y="290" font-size="12" fill="#333">Gram-positive — purple</text></svg>';
+      })()
+    }
+  };
+  var MICRO_ROUNDS = [
+    { id: "cheek",
+      objQ: "You are scanning the slide to find cells. Which objective gives the widest field of view?",
+      obj: 4,
+      objWhy: "The 4× objective gives 18,000 ÷ 40 = 4,500 µm across — the widest field, so dozens of ~60 µm cheek cells fit in one view while you scan." },
+    { id: "onion",
+      objQ: "You want to see the brick-like rows of cells across the tissue. Which objective frames about 1,800 µm across?",
+      obj: 10,
+      objWhy: "The 10× objective gives 18,000 ÷ 100 = 1,800 µm across — a whole row of ~100 µm onion cells fits in view, so the brick-like pattern is visible." },
+    { id: "elodea",
+      objQ: "You want one ~50 µm cell to fill the field of view so you can count its chloroplasts. Which objective?",
+      obj: 100,
+      objWhy: "The 100× objective gives 18,000 ÷ 1000 = 180 µm across — one ~50 µm Elodea cell fills a good part of the view, and its chloroplasts are large in the frame." },
+    { id: "gram",
+      objQ: "The cells are only ~1 µm. Which objective can actually resolve rods from cocci?",
+      obj: 100,
+      objWhy: "At 4× or 10× the practical resolution is too coarse for ~1 µm cells. At 100× the resolution is ~0.2 µm (the Abbe limit for visible light), so rods and cocci resolve — and the 180 µm field still holds many cells." }
+  ];
+  var MICRO_OBJECTIVES = [
+    { id: "obj4", label: "4× objective (field ≈ 4,500 µm)", short: "4×", obj: 4 },
+    { id: "obj10", label: "10× objective (field ≈ 1,800 µm)", short: "10×", obj: 10 },
+    { id: "obj40", label: "40× objective (field ≈ 450 µm)", short: "40×", obj: 40 },
+    { id: "obj100", label: "100× objective (field ≈ 180 µm)", short: "100×", obj: 100 }
+  ];
+  function gameMicroId() {
+    var api = shell("🔍 Microscopy Identification", "Four specimens, two questions each. Identify the specimen from its labelled view, then pick the objective for the field of view. Total magnification = objective × 10× eyepiece; field of view ≈ 18,000 µm ÷ total magnification. 12.5 points per correct answer.");
+    api._gameId = "micro-id";
+    var order = ["cheek", "onion", "elodea", "gram"].sort(function () { return Math.random() - 0.5; });
+    var s = { round: 0, score: 0 };
+    debugState.microid = { order: order, s: s, current: null, options: null };
+    var area = el('<div class="micro-round"></div>');
+    api.bench.appendChild(area);
+    function renderRound() {
+      var round = MICRO_ROUNDS.filter(function (r) { return r.id === order[s.round]; })[0];
+      var spec = MICRO_SPECIMENS[round.id];
+      debugState.microid.current = round;
+      area.innerHTML = "";
+      var view = el('<div class="pl-panel"><p><strong>Specimen ' + (s.round + 1) + ' of 4.</strong> The cells in this view are ' + spec.size + '.</p><div class="ins-scope"><div class="ins-scope-inner">' + spec.svg + "</div></div></div>");
+      area.appendChild(view);
+      var specOpts = Object.keys(MICRO_SPECIMENS).map(function (id) {
+        return { id: id, label: MICRO_SPECIMENS[id].name, short: MICRO_SPECIMENS[id].name, name: MICRO_SPECIMENS[id].name };
+      });
+      debugState.microid.options = specOpts;
+      var q1 = choicePanel("<strong>What specimen is this?</strong> Look at the shape, the cell walls and the colour, then choose.", specOpts, function (opt, p) {
+        if (opt.id === round.id) {
+          s.score += 12.5;
+          p.say("✓ Correct — this is <strong>" + spec.name + "</strong>. " + spec.hint);
+        } else {
+          p.say("✗ Not " + opt.name + ". Compare: " + MICRO_SPECIMENS[opt.id].hint + " This view shows something else — look again at the shape and colour.");
+        }
+        p.lock();
+        renderObjQ(round, spec);
+      });
+      area.appendChild(q1);
+      api.setStep("Specimen " + (s.round + 1) + " of 4 — identify it from the view.", "Cell walls? Chloroplasts? Purple rods? The shape and colour give it away.");
+    }
+    function renderObjQ(round, spec) {
+      var q2 = choicePanel("<strong>" + round.objQ + "</strong> Field of view ≈ 18,000 µm ÷ (objective × 10).", MICRO_OBJECTIVES, function (opt, p) {
+        if (opt.obj === round.obj) {
+          s.score += 12.5;
+          p.say("✓ Correct — " + round.objWhy);
+        } else {
+          var fov = Math.round(18000 / (opt.obj * 10));
+          p.say("✗ " + opt.obj + "× gives a field of ≈ " + fov + " µm across. " + round.objWhy);
+        }
+        p.lock();
+        var b = btn(s.round >= 3 ? "See results →" : "Next specimen →", function () {
+          if (s.round >= 3) finishGame();
+          else { s.round += 1; renderRound(); }
+        }, "primary");
+        area.appendChild(b);
+      });
+      area.appendChild(q2);
+      api.setStep("Specimen " + (s.round + 1) + " of 4 — pick the objective for the field of view.", "Field of view ≈ 18,000 µm ÷ total magnification. Match the field to the job: scan wide, frame the tissue, or resolve ~1 µm cells.");
+    }
+    function finishGame() {
+      var score = Math.round(s.score);
+      var summary = "You scored " + score + " / 100 (12.5 points per correct answer, 8 answers). " +
+        "Specimens: cheek cells (large flat cells, one nucleus, no wall), onion epidermis (brick-like rows, cell wall, no chloroplasts), Elodea leaf (green chloroplasts, vacuole), Gram-stained bacteria (purple ~1 µm rods and cocci). " +
+        "Field of view ≈ 18,000 µm ÷ total magnification — 4×: 4,500 µm, 10×: 1,800 µm, 40×: 450 µm, 100×: 180 µm.";
+      finish(api, "Microscopy Identification", score, summary);
+    }
+    api._showMe = function () {
+      var round = debugState.microid.current;
+      if (!round) return;
+      api.hintEl.textContent = "Show me: this is " + MICRO_SPECIMENS[round.id].name + " — " + MICRO_SPECIMENS[round.id].hint + " The fitting objective is " + round.obj + "×.";
+    };
+    renderRound();
+  }
+
+  // ================= 14. GEL INTERPRETATION PUZZLE =================
+  // A 3000 bp plasmid cut with restriction enzymes. Band positions use
+  // the same gel migration model as the Gel game (95 − 38·log₁₀(bp/100)):
+  // ladder 100/250/500/1000/2000 bp at 95/80/68/57/46; 3000 bp at 39.
+  // EcoRI cuts once (linear 3000 bp — same position as uncut); BamHI
+  // cuts twice (2000 + 1000 bp, which sum to 3000). Lane 5 was meant
+  // to be a BamHI digest but looks exactly like the uncut plasmid.
+  var GEL_PUZZLE_LANES = [
+    { name: "Ladder", bands: [100, 250, 500, 1000, 2000] },
+    { name: "Lane 2 — uncut plasmid", bands: [3000] },
+    { name: "Lane 3 — EcoRI digest", bands: [3000] },
+    { name: "Lane 4 — BamHI digest", bands: [2000, 1000] },
+    { name: "Lane 5 — BamHI digest (?)", bands: [3000] }
+  ];
+  function gameGelPuzzle() {
+    var api = shell("🧩 Gel Interpretation Puzzle", "A 3000 bp plasmid was digested with restriction enzymes and run on a gel. Ladder: 100, 250, 500, 1000, 2000 bp. Band positions follow the same migration model as the Gel game — smaller fragments run further. Answer three questions about the lanes.");
+    api._gameId = "gel-puzzle";
+    var s = { q: 0, score: 0 };
+    debugState.gelpuzzle = { LANES: GEL_PUZZLE_LANES, s: s };
+    var gelArea = el('<div class="gel-box" style="grid-column:1 / -1;"></div>');
+    var lanesRow = el('<div class="gel-lanes"></div>');
+    GEL_PUZZLE_LANES.forEach(function (lane, i) {
+      var laneEl = el('<div class="gel-lane" data-lane="' + i + '"></div>');
+      var html = "";
+      lane.bands.forEach(function (bp) {
+        html += '<div class="gel-band" style="top:' + gelMig(bp) + '%;"></div>';
+        if (i === 0) html += '<div class="gel-band-label" style="top:' + Math.max(0, gelMig(bp) - 4) + '%;">' + bp + " bp</div>";
+      });
+      laneEl.innerHTML = html;
+      lanesRow.appendChild(laneEl);
+    });
+    gelArea.appendChild(lanesRow);
+    var namesRow = el('<div class="gel-lane-names" style="display:flex;gap:10px;justify-content:space-around;margin-top:6px;"></div>');
+    GEL_PUZZLE_LANES.forEach(function (lane) {
+      namesRow.appendChild(el('<div style="flex:1;max-width:120px;text-align:center;font-size:.8rem;">' + lane.name + "</div>"));
+    });
+    gelArea.appendChild(namesRow);
+    gelArea.appendChild(el('<p class="muted">Ladder bands are labelled. Sample lanes are not — size them against the ladder. Migration: 100 bp → 95, 250 bp → 80, 500 bp → 68, 1000 bp → 57, 2000 bp → 46, 3000 bp → 39 (0–100 scale, top = 0).</p>'));
+    api.bench.appendChild(gelArea);
+    var qArea = el('<div class="gelpuzzle-q"></div>');
+    api.bench.appendChild(qArea);
+    function nextBtn(label, fn) {
+      var b = btn(label, fn, "primary");
+      qArea.appendChild(b);
+      return b;
+    }
+    function askQ1() {
+      s.q = 1;
+      var opts = [
+        { id: "lane2", label: "Lane 2 — uncut plasmid", short: "Lane 2", lane: 2 },
+        { id: "lane3", label: "Lane 3 — EcoRI digest", short: "Lane 3", lane: 3 },
+        { id: "lane4", label: "Lane 4 — BamHI digest", short: "Lane 4", lane: 4 },
+        { id: "lane5", label: "Lane 5 — BamHI digest (?)", short: "Lane 5", lane: 5 }
+      ];
+      var p = choicePanel("<strong>Question 1 (30 points).</strong> Which lane holds the undigested (uncut) plasmid?", opts, function (opt, panel) {
+        if (opt.lane === 2) {
+          s.score += 30;
+          panel.say("✓ Correct — Lane 2 is the uncut plasmid: a single band at the 3000 bp position (migration 39). Lane 5 looks identical, but Lane 5 was exposed to BamHI — it was <em>meant</em> to be cut.");
+        } else if (opt.lane === 5) {
+          panel.say("✗ Lane 5 looks the same as the uncut plasmid — and that is the point of Question 3. But Lane 5 was digested with BamHI, so it cannot be the uncut control. The uncut plasmid is Lane 2.");
+        } else {
+          panel.say("✗ Lane " + opt.lane + " is a digest, not the uncut plasmid. The uncut plasmid is a single band at the 3000 bp position — Lane 2.");
+        }
+        panel.lock();
+        nextBtn("Question 2 →", askQ2a);
+      });
+      qArea.appendChild(p);
+      api.setStep("Question 1 of 3 — find the undigested plasmid.", "The uncut plasmid is one band at 3000 bp. Which lane was never exposed to enzyme?");
+    }
+    function askQ2a() {
+      s.q = 2;
+      var opts = [
+        { id: "lane2", label: "Lane 2 — uncut plasmid", short: "Lane 2", lane: 2 },
+        { id: "lane3", label: "Lane 3 — EcoRI digest", short: "Lane 3", lane: 3 },
+        { id: "lane4", label: "Lane 4 — BamHI digest", short: "Lane 4", lane: 4 },
+        { id: "lane5", label: "Lane 5 — BamHI digest (?)", short: "Lane 5", lane: 5 }
+      ];
+      var p = choicePanel("<strong>Question 2a (20 points).</strong> Which lane shows a complete digest into two fragments?", opts, function (opt, panel) {
+        if (opt.lane === 4) {
+          s.score += 20;
+          panel.say("✓ Correct — Lane 4 has two bands, so the plasmid was cut twice.");
+        } else {
+          panel.say("✗ Lane " + opt.lane + " has a single band — a plasmid cut once (or not at all) stays in one piece. Only Lane 4 shows two bands.");
+        }
+        panel.lock();
+        nextBtn("Question 2b →", askQ2b);
+      });
+      qArea.appendChild(p);
+      api.setStep("Question 2 of 3 — find the two-fragment digest.", "Two bands means two cuts. Which lane has two bands?");
+    }
+    function askQ2b() {
+      var opts = [
+        { id: "f2000-1000", label: "2000 bp + 1000 bp", short: "2000 + 1000 bp", frags: [2000, 1000] },
+        { id: "f3000-1000", label: "3000 bp + 1000 bp", short: "3000 + 1000 bp", frags: [3000, 1000] },
+        { id: "f1500-1500", label: "1500 bp + 1500 bp", short: "1500 + 1500 bp", frags: [1500, 1500] },
+        { id: "f2000-500", label: "2000 bp + 500 bp", short: "2000 + 500 bp", frags: [2000, 500] }
+      ];
+      var p = choicePanel("<strong>Question 2b (20 points).</strong> What are the two fragment sizes in that lane? Size each band against the ladder — and check they add up to the 3000 bp plasmid.", opts, function (opt, panel) {
+        if (opt.id === "f2000-1000") {
+          s.score += 20;
+          panel.say("✓ Correct — the upper band sits at the 2000 bp ladder position (migration 46) and the lower at 1000 bp (migration 57). 2000 + 1000 = 3000 bp, the whole plasmid — a complete digest.");
+        } else {
+          panel.say("✗ " + opt.label + " does not match the bands: the upper band lines up with the 2000 bp ladder band and the lower with the 1000 bp band — and the fragments must add up to the 3000 bp plasmid.");
+        }
+        panel.lock();
+        nextBtn("Question 3 →", askQ3);
+      });
+      qArea.appendChild(p);
+      api.setStep("Question 2 of 3 — size the two fragments.", "Compare each band with the ladder, and check the sizes add up to 3000 bp.");
+    }
+    function askQ3() {
+      s.q = 3;
+      var opts = [
+        { id: "no-cut", label: "No — the enzyme didn't cut (e.g. inactive enzyme, wrong buffer, inhibitor)", short: "No — didn't cut", ok: true },
+        { id: "yes-one", label: "Yes — one band means a complete digest", short: "Yes — complete", ok: false },
+        { id: "yes-site", label: "Yes — BamHI has only one site in this plasmid", short: "Yes — one site", ok: false },
+        { id: "no-runoff", label: "No — the DNA ran off the end of the gel", short: "No — ran off", ok: false }
+      ];
+      var p = choicePanel("<strong>Question 3 (30 points).</strong> Lane 5 was digested with BamHI but looks exactly like the uncut plasmid. Did the digest work?", opts, function (opt, panel) {
+        if (opt.ok) {
+          s.score += 30;
+          panel.say("✓ Correct — Lane 5 is a single 3000 bp band, identical to the uncut plasmid, so BamHI did not cut at all. A complete digest would show the 2000 + 1000 bp bands of Lane 4. Likely causes: inactive enzyme, wrong buffer, or an inhibitor in the DNA prep.");
+        } else if (opt.id === "yes-one") {
+          panel.say("✗ One band does not mean a complete digest — it means the plasmid stayed in one piece. A complete BamHI digest of this plasmid gives two bands (2000 + 1000 bp), as in Lane 4.");
+        } else if (opt.id === "yes-site") {
+          panel.say("✗ BamHI has two sites here — Lane 4 proves it, with two fragments. If BamHI had one site, the digest would be a single linear 3000 bp band like Lane 3 (EcoRI) — but Lane 5 matches the <em>uncut</em> plasmid, which was never exposed to enzyme.");
+        } else {
+          panel.say("✗ Nothing ran off the gel — the ladder is complete down to 100 bp, and the 3000 bp band is well inside the gel. Lane 5 simply was not cut.");
+        }
+        panel.lock();
+        nextBtn("See results →", finishGame);
+      });
+      qArea.appendChild(p);
+      api.setStep("Question 3 of 3 — did the Lane 5 digest work?", "Compare Lane 5 with the uncut plasmid and with the working BamHI digest in Lane 4.");
+    }
+    function finishGame() {
+      var summary = "Plasmid: 3000 bp. EcoRI cuts once, so Lane 3 is a single linear 3000 bp band at the same position as the uncut plasmid. BamHI cuts twice, so Lane 4 shows 2000 + 1000 bp (2000 + 1000 = 3000). Lane 5 is identical to the uncut plasmid, so its digest failed — inactive enzyme, wrong buffer or an inhibitor. You scored " + s.score + " / 100 (Q1 30, Q2 40, Q3 30).";
+      finish(api, "Gel Interpretation Puzzle", s.score, summary);
+    }
+    api._showMe = function () {
+      if (s.q === 1) api.hintEl.textContent = "Show me: the uncut plasmid is Lane 2 — the single 3000 bp band that was never exposed to enzyme.";
+      else if (s.q === 2) api.hintEl.textContent = "Show me: Lane 4 has two bands — 2000 bp (migration 46) and 1000 bp (migration 57).";
+      else api.hintEl.textContent = "Show me: Lane 5 matches the uncut plasmid exactly, so the digest did not work.";
+    };
+    askQ1();
+  }
+
+  // ================= 15. TROUBLESHOOTING MYSTERY =================
+  // Three failed experiments. Each gives a story and a set of clues; the
+  // player picks the most likely cause from the evidence. Every cause
+  // and explanation is standard bench reasoning: a working positive
+  // control rules out shared reagents, a clean melt curve rules out
+  // primer-dimer, a clean no-template control rules out contamination,
+  // and a standard-curve efficiency near 100% rules out bad chemistry.
+  // 100/3 points per scenario (≈33.3).
+  var TROUBLE_CASES = [
+    { id: "pcr-noband", title: "No band after PCR",
+      story: "You amplified a 700 bp fragment (30 cycles) and ran the products on a gel. Your lane is empty.",
+      clues: [
+        "The ladder is sharp and complete — the gel and the run worked.",
+        "The positive control lane (same primers, known template) shows a bright 700 bp band.",
+        "Your notes show the 1 µL addition came from the tube labelled “water”, not the template tube."
+      ],
+      options: [
+        { id: "no-template", label: "Template DNA was never added", short: "No template", ok: true },
+        { id: "primers-dead", label: "The primers have degraded", short: "Primers degraded", ok: false },
+        { id: "anneal-high", label: "The annealing temperature was too high", short: "Annealing too high", ok: false },
+        { id: "gel-backwards", label: "The gel was run backwards (wrong polarity)", short: "Gel backwards", ok: false }
+      ],
+      why: "The positive control rules out primers, cycler and gel: the same primers worked in the control lane, and the ladder ran correctly. A wrong annealing temperature or degraded primers would also have failed the control. The only difference is your tube — no template went in, so there was nothing to amplify." },
+    { id: "qpcr-late", title: "qPCR Ct far too late",
+      story: "Your gene of interest usually crosses threshold at Ct ≈ 22 with this input. Today it crossed at Ct 35.",
+      clues: [
+        "The melt curve has a single sharp peak at the expected Tm — one product, no primer-dimer.",
+        "The no-template control is undetermined — no contamination.",
+        "The standard curve efficiency is 98% (slope −3.36) — the chemistry is fine.",
+        "Ct is 13 cycles late. Each 10-fold dilution shifts Ct by ≈ 3.3 cycles."
+      ],
+      options: [
+        { id: "too-dilute", label: "The template is ~10⁴-fold too dilute", short: "Too dilute", ok: true },
+        { id: "primer-dimer", label: "Primer-dimer is stealing the signal", short: "Primer-dimer", ok: false },
+        { id: "wrong-channel", label: "The wrong fluorescence channel was read", short: "Wrong channel", ok: false },
+        { id: "probe-dead", label: "The probe has degraded", short: "Probe degraded", ok: false }
+      ],
+      why: "13 cycles ÷ 3.3 cycles per 10-fold dilution ≈ 4 log₁₀ units — roughly 10⁴-fold less template than usual. Primer-dimer would show a second melt peak, contamination would show up in the no-template control, and bad chemistry would show up in the standard-curve efficiency. The reaction is fine; there is just far less template in it." },
+    { id: "no-colonies", title: "No colonies after transformation",
+      story: "You transformed E. coli with a plasmid carrying ampicillin resistance, plated on LB + ampicillin, and incubated overnight at 37 °C. No colonies.",
+      clues: [
+        "The same cells plated on LB without antibiotic grew a lawn — the cells are alive.",
+        "A miniprep of the plasmid stock shows the expected band on a gel — the plasmid DNA is there.",
+        "The water bath was never switched on, and the 42 °C, 45 s step has no tick in your protocol notes."
+      ],
+      options: [
+        { id: "no-heatshock", label: "The heat shock was skipped, so the plasmid never entered the cells", short: "Heat shock skipped", ok: true },
+        { id: "too-much-amp", label: "The ampicillin concentration was far too high", short: "Too much ampicillin", ok: false },
+        { id: "lost-gene", label: "The plasmid lost its resistance gene", short: "Lost resistance gene", ok: false },
+        { id: "too-cold", label: "The plates were incubated too cold", short: "Too cold", ok: false }
+      ],
+      why: "Cells are viable (lawn on plain LB) and the plasmid is intact (miniprep band), so neither the cells nor the DNA is the problem. Without the 42 °C heat shock the plasmid never crosses the cell membrane — no uptake means no resistance gene inside any cell, so nothing can grow on ampicillin. Too much ampicillin would still leave a few colonies, and a lost resistance gene would not match the miniprep band." }
+  ];
+  function gameTroubleshoot() {
+    var api = shell("🕵️ Troubleshooting Mystery", "Three failed experiments, three sets of clues. Read the story and the clues, then drag the most likely cause onto the answer zone — or tap a cause, then the zone, or use a Choose button. Work by elimination: a clue that rules a cause out is as useful as one that points at it. About 33 points per case.");
+    api._gameId = "troubleshoot";
+    var s = { idx: 0, score: 0, correct: 0 };
+    debugState.troubleshoot = { CASES: TROUBLE_CASES, s: s, current: null };
+    var area = el('<div class="trouble-cases"></div>');
+    api.bench.appendChild(area);
+    function renderCase() {
+      var c = TROUBLE_CASES[s.idx];
+      debugState.troubleshoot.current = c;
+      area.innerHTML = "";
+      var story = el('<div class="pl-panel"><h3>Case ' + (s.idx + 1) + ' of 3 — ' + c.title + '</h3><p>' + c.story + '</p><p><strong>Clues:</strong></p><ul>' +
+        c.clues.map(function (cl) { return "<li>" + cl + "</li>"; }).join("") + "</ul></div>");
+      area.appendChild(story);
+      var p = choicePanel("<strong>What is the most likely cause?</strong> Pick from the evidence — not from a guess.", c.options, function (opt, panel) {
+        if (opt.ok) {
+          s.score += 100 / 3; s.correct += 1;
+          panel.say("✓ Correct — " + opt.label + ". " + c.why);
+        } else {
+          panel.say("✗ Not the most likely cause. " + c.why);
+        }
+        panel.lock();
+        var b = btn(s.idx >= 2 ? "See results →" : "Next case →", function () {
+          if (s.idx >= 2) finishGame();
+          else { s.idx += 1; renderCase(); }
+        }, "primary");
+        area.appendChild(b);
+      });
+      area.appendChild(p);
+      api.setStep("Case " + (s.idx + 1) + " of 3 — " + c.title + ".", "Eliminate first: which causes do the clues already rule out?");
+    }
+    function finishGame() {
+      var score = Math.round(s.score);
+      var summary = "You solved " + s.correct + " of 3 cases (" + score + " / 100). " +
+        "Case 1 (no PCR band): the working positive control rules out primers, cycler and gel — the template was never added. " +
+        "Case 2 (late qPCR Ct): 13 cycles late ÷ 3.3 cycles per 10-fold dilution ≈ 10⁴-fold too little template, with a clean melt curve, clean no-template control and 98% efficiency. " +
+        "Case 3 (no colonies): viable cells and intact plasmid leave only uptake — the skipped heat shock.";
+      finish(api, "Troubleshooting Mystery", score, summary);
+    }
+    api._showMe = function () {
+      var c = debugState.troubleshoot.current;
+      if (!c) return;
+      var right = c.options.filter(function (o) { return o.ok; })[0];
+      api.hintEl.textContent = "Show me: the most likely cause is “" + right.label + "”. " + c.why;
+    };
+    renderCase();
+  }
   var GAMES_IMPL = {
     titration: gameTitration,
     pipette: gamePipette,
@@ -1695,8 +2546,14 @@
     extraction: gameExtraction,
     centrifuge: gameCentrifuge,
     dilution: gameDilution,
-    bradford: gameBradford
+    bradford: gameBradford,
+    "equip-id": gameEquipId,
+    measure: gameMeasure,
+    "micro-id": gameMicroId,
+    "gel-puzzle": gameGelPuzzle,
+    troubleshoot: gameTroubleshoot
   };
 
-  window.LaboraPlay = { render: render, open: openGame, _debug: function () { return debugState; } };
+  window.LaboraPlay = { render: render, open: openGame, _debug: function () { return debugState; },
+    _models: { gelMig: gelMig, pipetteInRange: pipetteInRange, PIPETTE_RANGES: PIPETTE_RANGES, balanceNet: balanceNet, phVoltage: phVoltage, phReadTwoPoint: phReadTwoPoint, phReadSingle: phReadSingle, scoreRelErr: scoreRelErr, scoreAbsErr: scoreAbsErr } };
 })();

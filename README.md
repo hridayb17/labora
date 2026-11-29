@@ -216,7 +216,7 @@ git push -u origin main
 | `auth.js` | Accounts UI + sync (sign up/login/logout, server-wins merge, local fallback) |
 | `server.js` | Node/Express backend: static frontend + `/api/auth`, `/api/data`, `/api/health` |
 | `db.js` | Data layer: Postgres when `DATABASE_URL` is set, local SQLite otherwise |
-| `playlab.js` | Play Lab: 10 drag-and-drop games |
+| `playlab.js` | Play Lab: 15 drag-and-drop games |
 | `instruments.js` | Virtual Lab: 13 simulated instruments |
 | `builder.js` | Lab Builder: build your own virtual lab from the registry (per-account sync via `/api/custom-labs`) |
 | `experiments.js` | Guided experiments: 10 experiments |

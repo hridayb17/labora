@@ -421,7 +421,7 @@ function init(){
  const hc=document.getElementById('home-cards');
  if(hc){hc.innerHTML=[
   ['🔬','Virtual Lab','13 simulated instruments — titration and chromatography beside PCR, gels and the microscope.','lab',''],
-  ['🎮','Play Lab','10 drag-and-drop bench games — titration, Gram staining, PCR setup, dilution and plating.','play',''],
+  ['🎮','Play Lab','15 drag-and-drop bench games — titration, Gram staining, PCR setup, dilution and plating, equipment ID and gel puzzles.','play',''],
   ['🧪','Guided Experiments','10 step-by-step experiments with real calculations — qPCR, DNA purity, enzyme kinetics, Bradford.','experiments',''],
   ['🧬','Molecular View','17 animated diagrams — replication, PCR, titration, the gel, mitosis and more.','learn','mol-stage'],
   ['📚','Lab Concepts','Concepts and techniques across every bio major, each linked to the tool that teaches it.','concepts',''],

@@ -101,6 +101,9 @@ footer{padding:24px 20px;color:var(--muted);text-align:center;border-top:1px sol
 .game-card:hover{transform:translateY(-3px);border-color:var(--mint);box-shadow:0 8px 22px rgba(0,0,0,.5)}
 .game-card:active{transform:translateY(1px) scale(.99)}
 .game-card .game-play-btn{width:100%;margin-top:10px;padding:12px;font-size:1.05rem}
+/* Phase 4 part 6: new games carry an amber accent + NEW badge */
+.game-card.game-new{border-color:var(--gold)}
+.game-card.game-new::after{content:"NEW";position:absolute;top:10px;right:10px;background:var(--gold);color:#1a1a1a;font-size:.65rem;font-weight:800;letter-spacing:.08em;padding:2px 8px;border-radius:20px}
 /* Stage: dark panels, dark text on light is gone — light text on dark everywhere */
 .pl-step{padding:12px 14px;border-left:4px solid var(--mint);background:var(--surface2);color:var(--text);border-radius:0 10px 10px 0;margin:12px 0}
 .pl-hint{color:var(--muted);min-height:1.2em}
