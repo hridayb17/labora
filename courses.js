@@ -339,13 +339,35 @@
   // and "none yet" — it never invents a score, a streak or XP.
   //   docs: [{id, name}] — the user's uploaded manuals (for matching
   //   assessment history entries by the manual they were taken on).
+  // Manuals actually in the course: explicitly assigned ones
+  // (course.manualIds) PLUS manuals linked by a weekly session
+  // (session.manualId). The summary count used to use manualIds
+  // only, so a course whose manual was only session-linked showed
+  // "0 manuals" while that manual was visibly in the workspace —
+  // a real mismatch. Deleted documents (not in docs, when a docs
+  // list is supplied) are not counted, and documents never linked
+  // to the course are never counted, so the number is never
+  // inflated. When no docs list is supplied, ids are counted as-is.
+  function courseManualIds(course, docs) {
+    var ids = {};
+    (course.manualIds || []).forEach(function (id) { if (id) ids[id] = true; });
+    (course.sessions || []).forEach(function (s) { if (s.manualId) ids[s.manualId] = true; });
+    var out = Object.keys(ids);
+    if (docs) {
+      var known = {};
+      (docs || []).forEach(function (x) { if (x && x.id) known[x.id] = true; });
+      out = out.filter(function (id) { return known[id]; });
+    }
+    return out;
+  }
+
   function computeProgress(course, st, docs) {
     st = st || {};
     var notes = (st.notes || []).filter(function (n) { return n.courseId === course.id; });
     var events = (st.events || []).filter(function (e) { return e.courseId === course.id; });
     var today = todayKey();
     var sessions = course.sessions || [];
-    var manualNames = (course.manualIds || []).map(function (id) {
+    var manualNames = courseManualIds(course, docs).map(function (id) {
       var d = null;
       (docs || []).forEach(function (x) { if (x.id === id) d = x; });
       return d ? d.name : null;
@@ -376,7 +398,7 @@
       sessionsPast: sessions.filter(function (s) { return s.date && s.date < today; }).length,
       sessionsUpcoming: sessions.filter(function (s) { return s.date && s.date >= today; }).length,
       sessionsWithoutDate: sessions.filter(function (s) { return !s.date; }).length,
-      manuals: (course.manualIds || []).length,
+      manuals: courseManualIds(course, docs).length,
       labs: (course.labs || []).length,
       notes: notes.length,
       eventsTotal: events.length,
@@ -732,6 +754,7 @@
   function renderDetail(host, c) {
     var docs = manualDocs();
     var p = computeProgress(c, state(), docs);
+    var inCourseManuals = courseManualIds(c, docs);
     var st = state();
     var taggedNotes = (st.notes || []).filter(function (n) { return n.courseId === c.id; });
     var linkedEvents = (st.events || []).filter(function (e) { return e.courseId === c.id; })
@@ -798,16 +821,20 @@
       '</div></form>' +
 
       '<h3>Manuals</h3>' +
-      (c.manualIds.length
-        ? '<ul style="margin:4px 0;padding-left:20px">' + c.manualIds.map(function (id) {
-            return '<li>' + esc(manualName(id)) + ' <button type="button" class="btn-small btn-danger" data-unassign-manual="' + esc(id) + '">Remove</button></li>';
+      (inCourseManuals.length
+        ? '<ul style="margin:4px 0;padding-left:20px">' + inCourseManuals.map(function (id) {
+            var assigned = (c.manualIds || []).indexOf(id) !== -1;
+            return '<li>' + esc(manualName(id)) +
+              (assigned
+                ? ' <button type="button" class="btn-small btn-danger" data-unassign-manual="' + esc(id) + '">Remove</button>'
+                : ' <span class="muted">(linked by a weekly session — unlink it there to remove)</span>') + '</li>';
           }).join('') + '</ul>'
-        : '<p class="muted">No manuals assigned to this course yet.</p>') +
+        : '<p class="muted">No manuals in this course yet — assign one below or link one to a weekly session.</p>') +
       '<form id="assign-manual-form" class="form-stack"><label>Assign an uploaded manual <select name="manualId">' +
-      docs.filter(function (d) { return c.manualIds.indexOf(d.id) === -1; }).map(function (d) {
+      docs.filter(function (d) { return inCourseManuals.indexOf(d.id) === -1; }).map(function (d) {
         return '<option value="' + esc(d.id) + '">' + esc(manualName(d.id)) + '</option>';
       }).join('') + '</select></label>' +
-      '<div class="form-actions"><button type="submit" class="btn-primary" ' + (docs.filter(function (d) { return c.manualIds.indexOf(d.id) === -1; }).length ? '' : 'disabled') + '>Assign manual</button> ' +
+      '<div class="form-actions"><button type="submit" class="btn-primary" ' + (docs.filter(function (d) { return inCourseManuals.indexOf(d.id) === -1; }).length ? '' : 'disabled') + '>Assign manual</button> ' +
       '<button type="button" class="btn" data-goto-manuals>Upload a manual →</button></div></form>' +
 
       '<h3>Generated virtual labs</h3>' +
@@ -1142,6 +1169,7 @@
     addSession: addSession, renameSession: renameSession,
     moveSession: moveSession, deleteSession: deleteSession,
     assignManualTo: assignManual, unassignManual: unassignManual,
+    courseManualIds: courseManualIds,
     assignLabTo: assignLab, unassignLab: unassignLab,
     addReference: addReference, addObservation: addObservation, addResult: addResult,
     computeProgress: computeProgress,

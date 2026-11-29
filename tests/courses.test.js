@@ -227,6 +227,53 @@ test('progress is computed only from real recorded activity', () => {
   assert.equal(p.assessments.xp, 15, 'only the fixed completion XP recorded on the linked entries');
 });
 
+test('manual count includes manuals linked by a weekly session, not only assigned ones', () => {
+  // Regression: a course whose manual was only linked by a weekly
+  // session showed "0 manuals" in its summary while that manual was
+  // visibly in the workspace. The count is now the distinct manuals
+  // actually in the course (assigned + session-linked), never
+  // documents that were never linked to the course.
+  const window = makeWindow();
+  const C = window.LaboraCourses;
+  const list = [];
+  const c = C.addCourse(list, { name: 'Molecular Biology and Genetics' });
+  const docs = [
+    { id: 'doc-1', name: 'Pasted manual', size: 437, createdAt: '2026-11-28T10:00:00.000Z' },
+    { id: 'doc-2', name: 'Pasted manual', size: 1434, createdAt: '2026-11-28T15:30:00.000Z' },
+    { id: 'doc-3', name: 'Other manual', size: 900, createdAt: '2026-11-28T16:00:00.000Z' },
+  ];
+  const st = window.Labora.state;
+  C.addSession(list, c.id, { title: 'Week 1 — DNA extraction', date: '2026-12-03', manualId: 'doc-1' });
+  let p = C.computeProgress(c, st, docs);
+  assert.equal(p.manuals, 1, 'session-linked manual counts even with nothing assigned');
+  C.assignManualTo(list, c.id, 'doc-2');
+  p = C.computeProgress(c, st, docs);
+  assert.equal(p.manuals, 2, 'assigned + session-linked');
+  C.addSession(list, c.id, { title: 'Week 2', date: '2026-12-10', manualId: 'doc-2' });
+  p = C.computeProgress(c, st, docs);
+  assert.equal(p.manuals, 2, 'a manual counted once even if assigned and session-linked');
+  assert.equal(C.courseManualIds(c, docs).sort().join(','), 'doc-1,doc-2', 'doc-3 was never linked, so it is not counted');
+  // A deleted document drops out of the count.
+  p = C.computeProgress(c, st, [docs[0]]);
+  assert.equal(p.manuals, 1, 'doc-2 no longer exists, so it is not counted');
+});
+
+test('UI: session-linked manual appears in the course Manuals list with its source noted', () => {
+  const window = makeWindow();
+  window.__docs = [{ id: 'doc-1', name: 'Pasted manual', size: 437, createdAt: '2026-11-28T10:00:00.000Z' }];
+  const C = window.LaboraCourses;
+  setVal(window, '#course-new-form input[name="name"]', 'Molecular Biology and Genetics');
+  submit(window, '#course-new-form');
+  const c = C.list()[0];
+  setVal(window, '#session-form input[name="title"]', 'Week 1 — DNA extraction');
+  setVal(window, '#session-form input[name="date"]', '2026-12-03');
+  setVal(window, '#session-form select[name="manualId"]', 'doc-1');
+  submit(window, '#session-form');
+  assert.match(text(window), /1 manual/, 'summary counts the session-linked manual');
+  assert.match(text(window), /linked by a weekly session/, 'the Manuals list shows where it came from');
+  assert.doesNotMatch(text(window), /No manuals in this course yet/);
+});
+
 test('suggestions: eleven starting points across the bio majors, none forced', () => {
   const window = makeWindow();
   const names = window.LaboraCourses.SUGGESTIONS.map((s) => s.name);

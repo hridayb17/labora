@@ -453,7 +453,7 @@ test('clean load: all module hosts populate, no banner', () => {
   }
   const banner = window.document.querySelector('#load-error');
   assert.ok(banner.style.display === 'none' || banner.innerHTML.trim() === '', 'no load-error banner shown');
-  assert.equal(window.LABORA_VERSION, '2.1.1', 'version bumped');
+  assert.equal(window.LABORA_VERSION, '2.1.2', 'version bumped');
 });
 
 test('clean load from the real index.html: #workflow and #prepare-next exist and populate', () => {
@@ -464,8 +464,8 @@ test('clean load from the real index.html: #workflow and #prepare-next exist and
   assert.match(html, /id="prepare-next"/, 'Home carries the Prepare card host');
   assert.match(html, /id="sec-workflow"/, 'workflow page section exists');
   assert.match(html, /id="workflow"/, 'workflow host exists');
-  assert.match(html, /workflow\.js\?v=2\.1\.1/, 'workflow script is tagged with the new version');
-  assert.match(html, /v2\.1\.1 — 2026-11-28/, 'footer shows the new version');
+  assert.match(html, /workflow\.js\?v=2\.1\.2/, 'workflow script is tagged with the new version');
+  assert.match(html, /v2\.1\.2 — 2026-11-28/, 'footer shows the new version');
   assert.doesNotMatch(html, /\?v=2\.0\.0-phase2/, 'no stale version tags remain');
 
   const dom = new JSDOM(html, { url: 'http://localhost:3000/', runScripts: 'dangerously' });
