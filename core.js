@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '2.0.0-phase1';
+window.LABORA_VERSION = '2.0.1';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -111,13 +111,25 @@ function retryModules(){
     var m=window[mod.name];
     if(!m||typeof m.render!=='function'||hostsEmpty(mod.hosts))files.push(mod.file);
   });
-  if(!files.length){retrying=false;renderAllModules();checkModules();return;}
+  // Nothing actually needs re-downloading (e.g. the banner was a
+  // first-load false positive and the module has since rendered): do
+  // not leave the "Retrying…" banner up forever — re-check and clear
+  // it when everything passes.
+  if(!files.length){retrying=false;renderAllModules();var still0=checkModules();if(!still0.length){var banner0=document.getElementById('load-error');if(banner0)banner0.style.display='none';toast('Sections reloaded.');}return;}
   var remaining=files.length, done=false;
   function finish(){
     if(done)return; done=true; retrying=false;
     renderAllModules();
     var still=checkModules();
     if(!still.length){var banner=document.getElementById('load-error');if(banner)banner.style.display='none';toast('Sections reloaded.');}
+    else {
+      // A module that fills its hosts asynchronously (after a fetch or
+      // a promise) gets a grace window before the failure stands.
+      setTimeout(function(){
+        var still2=checkModules();
+        if(!still2.length){var b2=document.getElementById('load-error');if(b2)b2.style.display='none';toast('Sections reloaded.');}
+      }, 800);
+    }
   }
   files.forEach(function(f){
     var s=document.createElement('script');
@@ -147,6 +159,14 @@ function init(){
  // reported on the page with a Retry button instead of empty headings.
  renderAllModules();
  checkModules();
+ // Grace window: a module that fills its hosts asynchronously (after a
+ // fetch or a promise) must not be condemned by the synchronous check
+ // above — re-verify shortly after, and clear the banner if everything
+ // has now rendered.
+ setTimeout(function(){
+   var still=checkModules();
+   if(!still.length){var banner=document.getElementById('load-error');if(banner)banner.style.display='none';}
+ }, 800);
 }
 function setMode(m,silent){state.mode=m;save();document.getElementById('mode-beginner').classList.toggle('active',m==='beginner');document.getElementById('mode-expert').classList.toggle('active',m==='expert');document.body.dataset.mode=m;
  // Expander state belongs to Beginner: switching back to Beginner always

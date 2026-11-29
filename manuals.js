@@ -89,16 +89,19 @@
   // items instead of silently dropping them.
   var EQUIPMENT_HINTS = ['meter', 'scope', 'cycler', 'centrifuge', 'cytometer', 'spectrometer', 'spectrophotometer', 'freezer', 'incubator', 'shaker', 'tank', 'bath', 'burner', 'hood', 'autoclave', 'pipette', 'gel', 'balance', 'chromatograph', 'analyser', 'analyzer', 'reader', 'imager', 'thermocycler'];
 
+  // Headings may carry numbering and/or bold markers from pasted text
+  // ("1. Objectives", "**Objective:**", "*Safety*") — the label regexes
+  // below tolerate those so the heading is still recognised.
   var SECTION_HEADINGS = [
-    { key: 'objectives', re: /^\s*(?:\d+[.)]\s*)?(objectives?|aims?|purpose|learning outcomes?)\b/i },
-    { key: 'background', re: /^\s*(?:\d+[.)]\s*)?(background|introduction|theory|principle|principles)\b/i },
-    { key: 'equipment', re: /^\s*(?:\d+[.)]\s*)?(equipment|materials?|apparatus|reagents?|what you need)\b/i },
-    { key: 'procedure', re: /^\s*(?:\d+[.)]\s*)?(procedure|method|protocol|steps?|workflow|experimental procedure)\b/i },
-    { key: 'results', re: /^\s*(?:\d+[.)]\s*)?(expected results?|results?|observations?|what to expect)\b/i },
-    { key: 'calculations', re: /^\s*(?:\d+[.)]\s*)?(calculations?|data analysis|analysis|working out)\b/i },
-    { key: 'controls', re: /^\s*(?:\d+[.)]\s*)?(controls?)\b/i },
-    { key: 'safety', re: /^\s*(?:\d+[.)]\s*)?(safety|hazards?|precautions?|risk)\b/i },
-    { key: 'assessment', re: /^\s*(?:\d+[.)]\s*)?(discussion questions?|assessment|questions?|review questions?)\b/i }
+    { key: 'objectives', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(objectives?|aims?|purpose|learning outcomes?)(?:[*_]{1,2})?\b/i },
+    { key: 'background', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(background|introduction|theory|principle|principles)(?:[*_]{1,2})?\b/i },
+    { key: 'equipment', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(equipment|materials?|apparatus|reagents?|what you need)(?:[*_]{1,2})?\b/i },
+    { key: 'procedure', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(procedure|method|protocol|steps?|workflow|experimental procedure)(?:[*_]{1,2})?\b/i },
+    { key: 'results', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(expected results?|results?|observations?|what to expect)(?:[*_]{1,2})?\b/i },
+    { key: 'calculations', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(calculations?|data analysis|analysis|working out)(?:[*_]{1,2})?\b/i },
+    { key: 'controls', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(controls?)(?:[*_]{1,2})?\b/i },
+    { key: 'safety', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(safety|hazards?|precautions?|risk)(?:[*_]{1,2})?\b/i },
+    { key: 'assessment', re: /^\s*(?:\d+[.)]\s*)?(?:[*_]{1,2})?(discussion questions?|assessment|questions?|review questions?)(?:[*_]{1,2})?\b/i }
   ];
 
   function linesOf(text) {
@@ -113,6 +116,23 @@
       if (SECTION_HEADINGS[i].re.test(line)) return SECTION_HEADINGS[i].key;
     }
     return null;
+  }
+  // Text after a heading label on the same line: "Objective: <text>",
+  // "**Aim:** <text>", "Safety — <text>". Only an explicit separator
+  // (colon or dash) counts — a bare heading ("1. Objectives") has none,
+  // and a heading with no separator must not swallow the next words as
+  // a fragment. Without this, a one-line objective was discarded whole:
+  // the heading line was consumed as a heading and its text never
+  // reached the objectives list.
+  function inlineAfterHeading(line, key) {
+    var h = null;
+    SECTION_HEADINGS.forEach(function (x) { if (x.key === key) h = x; });
+    if (!h) return '';
+    var m = line.match(h.re);
+    if (!m) return '';
+    var rest = line.slice(m[0].length);
+    var sep = rest.match(/^\s*(?:[*_]{1,2})?\s*[:\u2013\u2014-]\s*(.+)$/);
+    return sep ? sep[1].trim() : '';
   }
   function sentencesOf(text) {
     // Sentence candidates, split line-by-line so a heading line can never
@@ -218,7 +238,12 @@
     var current = null;
     lines.forEach(function (line, i) {
       var key = sectionOf(line);
-      if (key) { current = key; return; }
+      if (key) {
+        current = key;
+        var inline = inlineAfterHeading(line, key);
+        if (inline) (sections[key] = sections[key] || []).push({ n: i + 1, text: inline });
+        return;
+      }
       if (current && line.trim()) {
         (sections[current] = sections[current] || []).push({ n: i + 1, text: line.trim() });
       }
@@ -237,9 +262,17 @@
 
     var objectives = sectionItems('objectives', 'high');
     if (!objectives.length) {
+      // Inline-labelled objectives the section scan could not see (e.g.
+      // pasted text where the label shares a line with the text).
+      nonEmpty.forEach(function (l) {
+        var m = l.text.match(/^(?:\d+[.)]\s*)?(?:[*_]{1,2})?(?:objectives?|aims?|purpose)(?:[*_]{1,2})?\s*[:\u2013\u2014-]\s*(.+)$/i);
+        if (m) objectives.push({ text: m[1].trim(), ref: ref(l.n), confidence: 'high' });
+      });
+    }
+    if (!objectives.length) {
       // Fallback: lines starting with a verb near the top that read like aims.
       nonEmpty.slice(0, 12).forEach(function (l) {
-        if (/^(extract|measure|assess|explain|demonstrate|determine|investigate|perform|prepare|analyse|analyze|understand|calculate)\b/i.test(l.text) && !isHeading(l.text)) {
+        if (/^(?:to\s+)?(extract|measure|assess|explain|demonstrate|determine|investigate|perform|prepare|analyse|analyze|understand|calculate)\b/i.test(l.text) && !isHeading(l.text)) {
           objectives.push({ text: l.text, ref: ref(l.n), confidence: 'low' });
         }
       });
@@ -293,10 +326,24 @@
         }
       });
     }
-    var safety = sectionItems('safety', 'high');
+    // A workflow step must never be filed under Safety — not when the
+    // manual puts it under a safety heading, and not when the step
+    // happens to mention a safety word ("Dry spin the column … to
+    // remove residual ethanol"). Compare normalised text (leading
+    // number/bullet stripped) against the workflow steps, and never take
+    // a numbered line from the keyword fallback scan.
+    function normStepText(t) { return String(t).replace(/^\s*(?:\d+[.)]\s*|[-•*]\s*)/, '').trim().toLowerCase(); }
+    var stepTexts = {};
+    steps.forEach(function (s) { stepTexts[normStepText(s.text)] = true; });
+    var safety = sectionItems('safety', 'high').filter(function (it) {
+      return !stepTexts[normStepText(it.text)];
+    });
     if (!safety.length) {
       nonEmpty.forEach(function (l) {
-        if (/gloves?|goggles|lab coat|biohazard|waste|hazard|ethanol|mutagen/i.test(l.text) && !isHeading(l.text)) {
+        if (isHeading(l.text)) return;
+        if (/^\s*\d+[.)]\s/.test(l.text)) return; // numbered workflow step
+        if (stepTexts[normStepText(l.text)]) return; // already a workflow step
+        if (/ppe|gloves?|goggles|lab coat|irritant|toxic|corrosive|flammable|hazard|dispose|fume hood|spill|biohazard|mutagen|waste/i.test(l.text)) {
           safety.push({ text: l.text, ref: ref(l.n), confidence: 'medium' });
         }
       });
@@ -728,6 +775,15 @@
     var listHost = $('#manual-list');
     if (!uploadHost || !listHost) return;
     renderUpload(uploadHost);
+    // Fill the list synchronously from this browser's copy FIRST.
+    // init()'s module health check runs synchronously right after
+    // render(), so a list that only appears after a promise resolves
+    // reads as "Manuals did not finish loading" and trips the red
+    // banner on every first load — even though the list arrives a
+    // microtask later. The server copy (when logged in) refreshes the
+    // list a moment later via refreshDocs() below.
+    docs = loadLocal();
+    renderList(listHost);
     refreshDocs().then(function () { renderList(listHost); renderAnalysis(); });
   }
 

@@ -217,3 +217,95 @@ test('UI: empty file is rejected with a clear error', async () => {
   const bad = new window.File(['hello'], 'notes.md', { type: 'text/markdown' });
   await assert.rejects(window.LaboraManuals.extractFromFile(bad), /accepts PDF, DOCX, TXT/);
 });
+
+// Regression tests for v2.0.1 (live verification of v2.0.0-phase1):
+//   * "Objective:" on the same line as its text was discarded whole —
+//     the heading line was consumed as a heading and the text after
+//     the label never reached the objectives list.
+//   * a workflow step mentioning a safety word ("…to remove residual
+//     ethanol") was filed under Safety instead of the workflow.
+//   * first load showed the red "Manuals did not finish loading"
+//     banner because render() filled #manual-list only after a promise.
+const INLINE_MANUAL = [
+  'MBG*3350 — Lab 2: Plasmid DNA Miniprep',
+  '',
+  'Objective: Extract plasmid DNA from E. coli cells',
+  'and measure its concentration by UV spectrophotometry.',
+  '',
+  '**Aim:** Learn how alkaline lysis releases plasmid DNA.',
+  '',
+  'Background',
+  'Plasmid DNA is small and circular. Alkaline lysis breaks open the cells and denatures the DNA, and neutralisation lets the plasmid DNA renature while chromosomal DNA stays tangled with proteins.',
+  '',
+  'Safety',
+  'Wear gloves, safety goggles and a lab coat. The lysis buffer is an irritant — avoid skin contact and work in a fume hood if instructed.',
+  '2. Bind DNA to a spin column and wash with ethanol-containing buffer.',
+  '',
+  'Procedure',
+  '1. Resuspend the cell pellet in 250 uL of resuspension buffer.',
+  '2. Bind DNA to a spin column and wash with ethanol-containing buffer.',
+  '3. Elute the DNA with 50 uL of elution buffer.',
+  '',
+  'Expected Results',
+  'You should recover plasmid DNA with an A260/A280 ratio between 1.7 and 1.9.',
+].join('\n');
+
+const NO_SAFETY_SECTION_MANUAL = [
+  'MBG*3350 — Lab 3: DNA Extraction',
+  '',
+  'Wear gloves and safety goggles when handling the DNA stain.',
+  '',
+  'Procedure',
+  '1. Dry spin the column for 2 minutes to remove residual ethanol.',
+  '2. Elute the DNA with 50 uL of elution buffer.',
+  '',
+  'Expected Results',
+  'The A260/A280 ratio should be between 1.7 and 1.9.',
+].join('\n');
+
+test('regression v2.0.1: inline "Objective:" / "**Aim:**" lines are captured as objectives', () => {
+  const window = makeWindow();
+  const a = window.LaboraManuals.extractInfo(INLINE_MANUAL, 'inline-manual.txt');
+  const objText = a.objectives.map((o) => o.text).join(' ');
+  assert.ok(objText.includes('Extract plasmid DNA from E. coli cells'), 'objective text after "Objective:" missing: ' + objText);
+  assert.ok(objText.includes('and measure its concentration by UV spectrophotometry'), 'multi-line objective continuation missing: ' + objText);
+  assert.ok(objText.includes('Learn how alkaline lysis releases plasmid DNA'), 'bold "**Aim:**" text missing: ' + objText);
+  assert.ok(a.objectives.length >= 2, 'expected >=2 objectives, got ' + a.objectives.length);
+  for (const o of a.objectives) assert.ok(o.ref.startsWith('Line '), 'objective missing line ref');
+});
+
+test('regression v2.0.1: workflow steps are never filed under Safety', () => {
+  const window = makeWindow();
+  const M = window.LaboraManuals;
+  // Explicit safety section + a stray copy of a workflow step under it.
+  const a = M.extractInfo(INLINE_MANUAL, 'inline-manual.txt');
+  const safetyText = a.safety.map((s) => s.text).join(' ');
+  assert.ok(safetyText.includes('Wear gloves'), 'PPE safety text missing from Safety: ' + safetyText);
+  assert.ok(safetyText.includes('irritant'), 'irritant safety text missing from Safety: ' + safetyText);
+  assert.ok(!safetyText.includes('Bind DNA to a spin column'), 'workflow step leaked into Safety: ' + safetyText);
+  assert.ok(!safetyText.includes('ethanol-containing'), 'ethanol workflow step leaked into Safety: ' + safetyText);
+  // The step itself must still be in the workflow.
+  assert.ok(a.steps.some((s) => s.text.includes('Bind DNA to a spin column')), 'ethanol step missing from workflow');
+  // No safety section at all: the keyword fallback must take the PPE
+  // line and skip the numbered ethanol step.
+  const b = M.extractInfo(NO_SAFETY_SECTION_MANUAL, 'no-safety-section.txt');
+  const safetyB = b.safety.map((s) => s.text).join(' ');
+  assert.ok(safetyB.includes('Wear gloves and safety goggles'), 'PPE line missing from fallback Safety: ' + safetyB);
+  assert.ok(!safetyB.includes('Dry spin the column'), 'numbered ethanol step leaked into fallback Safety: ' + safetyB);
+  assert.ok(b.steps.some((s) => s.text.includes('Dry spin the column')), 'dry-spin step missing from workflow');
+});
+
+test('regression v2.0.1: render() fills the document list synchronously', () => {
+  const window = makeWindow();
+  const { document } = window;
+  const M = window.LaboraManuals;
+  M.render();
+  // Synchronously, before any promise resolves: both hosts must be
+  // non-empty, or core.js checkModules() (which runs synchronously
+  // right after renderAllModules in init) flags Manuals as not finished
+  // loading and shows the red banner on first load.
+  assert.ok(document.querySelector('#manual-upload').innerHTML.trim().length > 0, '#manual-upload empty immediately after render()');
+  const list = document.querySelector('#manual-list');
+  assert.ok(list.innerHTML.trim().length > 0, '#manual-list empty immediately after render()');
+  assert.ok(list.textContent.includes('No documents yet'), 'list should show the empty state synchronously, got: ' + list.textContent);
+});
