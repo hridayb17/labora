@@ -263,6 +263,18 @@
     var editing = editingEventId
       ? state().events.find(function (e) { return e.id === editingEventId; })
       : null;
+    // Course picker: My Courses workspaces when any exist; a legacy
+    // free-text course name on an old event is kept as its own option
+    // so editing it never silently drops the name.
+    var courseOptions = '';
+    if (window.LaboraCourses && window.LaboraCourses.courseOptionsHtml) {
+      courseOptions = window.LaboraCourses.courseOptionsHtml(editing ? (editing.courseId || '') : '');
+    } else {
+      courseOptions = '<option value="">— No course —</option>';
+    }
+    if (editing && editing.course && !editing.courseId) {
+      courseOptions += '<option value="__legacy__" selected>' + esc(editing.course) + ' (not a My Courses workspace)</option>';
+    }
 
     var grid = calView === 'month' ? monthGrid() : calView === 'week' ? weekGrid() : dayGrid();
 
@@ -293,7 +305,7 @@
       '<h3>' + (editing ? 'Edit session' : 'Add a session') + '</h3>' +
       '<form id="event-form" class="form-stack">' +
         '<label>Title <input type="text" name="title" required maxlength="120" placeholder="e.g. MBG*3350 lab — qPCR" value="' + esc(editing ? editing.title : '') + '"></label>' +
-        '<label>Course <input type="text" name="course" maxlength="80" placeholder="e.g. MBG*3350" value="' + esc(editing ? (editing.course || '') : '') + '"></label>' +
+        '<label>Course <select name="courseId">' + courseOptions + '</select></label>' +
         '<label>Type <select name="type">' +
           Object.keys(TYPE_LABELS).map(function (t) {
             return '<option value="' + t + '"' + ((editing ? editing.type : 'lab') === t ? ' selected' : '') + '>' + esc(typeLabel(t)) + '</option>';
@@ -364,9 +376,19 @@
       var title = String(fd.get('title') || '').trim();
       var date = String(fd.get('date') || '').trim();
       if (!title || !date) { toast('Title and date are required.'); return; }
+      var courseIdVal = String(fd.get('courseId') || '').trim();
+      var courseName = '';
+      var courseId = '';
+      if (courseIdVal === '__legacy__' && editing) {
+        courseName = editing.course || '';
+      } else if (courseIdVal && window.LaboraCourses && window.LaboraCourses.get) {
+        var picked = window.LaboraCourses.get(courseIdVal);
+        if (picked) { courseId = picked.id; courseName = window.LaboraCourses.displayName(picked); }
+      }
       var data = {
         title: title,
-        course: String(fd.get('course') || '').trim(),
+        course: courseName,
+        courseId: courseId,
         type: String(fd.get('type') || 'lab'),
         date: date,
         time: String(fd.get('time') || '').trim()
@@ -407,8 +429,13 @@
       '<p class="muted">Notes you save here are kept in this browser' + (window.LaboraAuth && window.LaboraAuth.user ? ' and synced to your account' : ' — log in to sync them to your account') + '.</p>' +
       (notes.length
         ? '<ul class="note-list">' + notes.map(function (n, i) {
+            var courseTag = '';
+            if (n.courseId && window.LaboraCourses && window.LaboraCourses.get) {
+              var nc = window.LaboraCourses.get(n.courseId);
+              if (nc) courseTag = ' <span class="type-tag" style="background:' + nc.color + ';color:#0B141A;">' + esc(window.LaboraCourses.displayName(nc)) + '</span>';
+            }
             return '<li class="note-card"><div class="note-head"><strong>' + esc(n.title || 'Untitled note') + '</strong>' +
-              '<span class="muted"> ' + fmtNoteDate(n.date || '') + '</span></div>' +
+              '<span class="muted"> ' + fmtNoteDate(n.date || '') + '</span>' + courseTag + '</div>' +
               '<p>' + esc(n.body || '').replace(/\n/g, '<br>') + '</p>' +
               '<button type="button" class="btn-small btn-danger" data-delete-note="' + i + '">Delete</button></li>';
           }).join('') + '</ul>'
@@ -416,6 +443,9 @@
       '<h3>Add a note</h3>' +
       '<form id="note-form" class="form-stack">' +
         '<label>Title <input type="text" name="title" required maxlength="120" placeholder="e.g. qPCR run — MBG*3350"></label>' +
+        '<label>Course (optional) <select name="courseId">' +
+          (window.LaboraCourses && window.LaboraCourses.courseOptionsHtml ? window.LaboraCourses.courseOptionsHtml('') : '<option value="">— No course —</option>') +
+        '</select></label>' +
         '<label>Note <textarea name="body" rows="4" required placeholder="Write what you did, what you observed, and what it means…"></textarea></label>' +
         '<div class="form-actions"><button type="submit" class="btn-primary">Save note</button></div>' +
       '</form>';
@@ -437,9 +467,10 @@
       var fd = new FormData(form);
       var title = String(fd.get('title') || '').trim();
       var body = String(fd.get('body') || '').trim();
+      var noteCourseId = String(fd.get('courseId') || '').trim();
       if (!title || !body) { toast('Title and note text are required.'); return; }
-      if (window.Labora.saveNote) window.Labora.saveNote(title, body);
-      else { state().notes.push({ title: title, body: body, date: new Date().toISOString().slice(0, 10) }); save(); }
+      if (window.Labora.saveNote) window.Labora.saveNote(title, body, noteCourseId || undefined);
+      else { state().notes.push({ title: title, body: body, date: new Date().toISOString().slice(0, 10), courseId: noteCourseId || undefined }); save(); }
       render(); toast('Note saved.');
     });
   }

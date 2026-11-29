@@ -895,6 +895,16 @@
 
   var ui = { assessment: null, mode: null, i: 0, answers: [], startedAt: 0, timerId: 0, remaining: 0, finished: false };
 
+  // Course context (set by My Courses when an assessment is launched
+  // from a course workspace): the finished attempt is then tagged with
+  // that courseId in the history entry, so the course's progress
+  // summary can count it. Cleared when the attempt is recorded, so a
+  // later assessment started elsewhere is never mis-tagged.
+  var examCourseId = null;
+  function setCourseContext(courseId) {
+    examCourseId = (typeof courseId === 'string' && courseId) ? courseId : null;
+  }
+
   function progress() {
     if (!L || !L.state) return {};
     if (!L.state.progress || typeof L.state.progress !== 'object') L.state.progress = {};
@@ -1252,6 +1262,7 @@
     p.examMisunderstandings = upd.updated;
     var entry = { date: new Date().toISOString(), mode: ui.mode, title: a.title, sourceDoc: a.sourceDoc,
       score: result.score, max: result.max, pct: result.pct, timedOut: !!timedOut, minutes: mins,
+      courseId: examCourseId, xp: 0,
       missedConcepts: result.perQuestion.filter(function (e) { return e.scored !== false && !e.correct; }).map(function (e) { return e.concept; }) };
     history().unshift(entry);
     if (history().length > 20) history().length = 20;
@@ -1263,6 +1274,8 @@
       p.examXpDay.modes[ui.mode] = true;
       xpEarned = completionXP(ui.mode);
     }
+    entry.xp = xpEarned; // fixed completion XP actually awarded (0 if already earned today)
+    examCourseId = null; // consumed by this attempt — do not tag later runs
     if (L) {
       L.save();
       if (xpEarned) L.addXP(xpEarned);
@@ -1421,6 +1434,7 @@
   window.LaboraExams = {
     render: render,
     openForManual: openForManual,
+    setCourseContext: setCourseContext,
     startRun: startRun,
     generateAssessment: generateAssessment,
     generateBankAssessment: generateBankAssessment,

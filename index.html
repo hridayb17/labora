@@ -89,7 +89,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   <div class="nav-group"><span>Do a lab</span><button data-nav="lab">Virtual Lab</button><button data-nav="experiments">Experiments</button><button data-nav="manuals">Manual-to-Lab</button></div>
   <div class="nav-group"><span>Learn</span><button data-nav="learn">Learn</button></div>
   <div class="nav-group"><span>Analyze</span><button data-nav="analyse">Analyze</button></div>
-  <div class="nav-group"><span>My work</span><button data-nav="work" data-sub="notebook">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
+  <div class="nav-group"><span>My work</span><button data-nav="courses">My Courses</button><button data-nav="work" data-sub="notebook">Notebook</button><button data-nav="work" data-sub="calendar">Calendar</button><button data-nav="work" data-sub="profile">Profile</button></div>
   <div class="nav-group"><span>More</span><button data-nav="more">Lab AI</button><button data-nav="more">Manuals</button></div>
 </nav>
 
@@ -148,6 +148,8 @@ window.addEventListener('unhandledrejection', function (ev) {
   <h2>R Code Lab</h2><div id="r-lab" class="stage"></div>
 </section>
 
+<section id="sec-courses" class="page"><h1>My Courses</h1><p class="muted">One workspace per course: its manuals, virtual labs, weekly sessions, notes, results and assessments — all in one place, for the whole semester.</p><div id="courses" class="stage"></div></section>
+
 <section id="sec-work" class="page"><h1>My work</h1>
   <div id="calendar"></div>
   <h2>Notebook</h2><div id="notebook" class="stage"></div>
@@ -182,6 +184,7 @@ window.addEventListener('unhandledrejection', function (ev) {
 <script src="registry.js?v=2.0.1" onerror="window.__laboraScriptError('registry.js')"></script>
 <script src="manuals.js?v=2.0.1" onerror="window.__laboraScriptError('manuals.js')"></script>
 <script src="exams.js?v=2.0.1" onerror="window.__laboraScriptError('exams.js')"></script>
+<script src="courses.js?v=2.0.1" onerror="window.__laboraScriptError('courses.js')"></script>
 <script>
 // Wire nav after all modules load
 document.addEventListener('DOMContentLoaded', () => { Labora.init(); });

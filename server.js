@@ -198,6 +198,88 @@ app.put('/api/data', auth, async (req, res) => {
 
 app.get('/api/health', (req, res) => res.json({ ok: true, db: db.dbKind() }));
 
+// ---- courses API (My Courses) --------------------------------------------
+// GET  /api/courses -> 200 { courses, updatedAt } or { courses: [], updatedAt: null }
+// PUT  /api/courses { courses } -> 200 { updatedAt }
+// Auth required. The course list is one JSON document per account
+// (see db.getCourses/saveCourses — same one-row-per-user pattern as
+// user_data). Progress is never stored: it is computed in the browser
+// from the user's real recorded activity (see courses.js).
+const COURSES_MAX = 50;
+const COURSE_COLORS = ['#46E8B1', '#A28AFF', '#F3B96B', '#7ED957', '#6EC6FF', '#FF8A7A', '#E8B1FF', '#9AA5B1'];
+function cleanCourses(input) {
+  if (!Array.isArray(input) || input.length > COURSES_MAX) return null;
+  const cleanStr = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const cleanArr = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+  const out = [];
+  for (const c of input) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+    const name = cleanStr(c.name, 120);
+    if (!name) return null;
+    const id = cleanStr(c.id, 100);
+    if (!id) return null;
+    out.push({
+      id,
+      name,
+      code: cleanStr(c.code, 40),
+      color: COURSE_COLORS.indexOf(c.color) !== -1 ? c.color : COURSE_COLORS[0],
+      description: cleanStr(c.description, 500),
+      createdAt: cleanStr(c.createdAt, 40),
+      updatedAt: cleanStr(c.updatedAt, 40),
+      sessions: cleanArr(c.sessions, 52).filter((s) => s && typeof s === 'object').map((s) => ({
+        id: cleanStr(s.id, 100),
+        week: typeof s.week === 'number' && s.week > 0 ? Math.floor(s.week) : 1,
+        title: cleanStr(s.title, 120),
+        date: cleanStr(s.date, 10),
+        time: cleanStr(s.time, 5),
+        manualId: cleanStr(s.manualId, 100),
+        labId: cleanStr(s.labId, 100),
+        labTitle: cleanStr(s.labTitle, 120),
+        notes: cleanStr(s.notes, 2000),
+        eventId: cleanStr(s.eventId, 100),
+      })).filter((s) => s.id && s.title),
+      manualIds: cleanArr(c.manualIds, 100).filter((x) => typeof x === 'string').map((x) => x.slice(0, 100)),
+      labs: cleanArr(c.labs, 100).filter((l) => l && typeof l === 'object').map((l) => ({
+        id: cleanStr(l.id, 100), title: cleanStr(l.title, 120), sourceDoc: cleanStr(l.sourceDoc, 120),
+        discipline: cleanStr(l.discipline, 40),
+        preLabCount: typeof l.preLabCount === 'number' ? Math.floor(l.preLabCount) : 0,
+        postLabCount: typeof l.postLabCount === 'number' ? Math.floor(l.postLabCount) : 0,
+      })).filter((l) => l.id && l.title),
+      references: cleanArr(c.references, 100).filter((r) => r && typeof r === 'object').map((r) => ({
+        id: cleanStr(r.id, 100), title: cleanStr(r.title, 200), url: cleanStr(r.url, 500), note: cleanStr(r.note, 500),
+      })).filter((r) => r.id && r.title),
+      observations: cleanArr(c.observations, 200).filter((o) => o && typeof o === 'object').map((o) => ({
+        id: cleanStr(o.id, 100), text: cleanStr(o.text, 2000), date: cleanStr(o.date, 40),
+      })).filter((o) => o.id && o.text),
+      results: cleanArr(c.results, 200).filter((r) => r && typeof r === 'object').map((r) => ({
+        id: cleanStr(r.id, 100), title: cleanStr(r.title, 200), text: cleanStr(r.text, 4000), date: cleanStr(r.date, 40),
+      })).filter((r) => r.id && r.title),
+    });
+  }
+  if (JSON.stringify(out).length > 200 * 1024) return null; // >200 KB: refuse
+  return out;
+}
+app.get('/api/courses', auth, async (req, res) => {
+  try {
+    const stored = await db.getCourses(req.user.id);
+    res.json(stored ? { courses: stored.courses, updatedAt: stored.updatedAt } : { courses: [], updatedAt: null });
+  } catch (e) {
+    console.error('courses load error:', e);
+    res.status(500).json({ error: 'Could not load your courses.' });
+  }
+});
+app.put('/api/courses', auth, async (req, res) => {
+  try {
+    const clean = cleanCourses(req.body && req.body.courses);
+    if (!clean) return res.status(400).json({ error: 'Invalid courses — nothing was saved.' });
+    const updatedAt = await db.saveCourses(req.user.id, clean);
+    res.json({ updatedAt });
+  } catch (e) {
+    console.error('courses save error:', e);
+    res.status(500).json({ error: 'Could not save your courses.' });
+  }
+});
+
 // ---- documents API (Manual-to-Lab) --------------------------------------
 // GET    /api/documents       -> { documents: [...] } (metadata + text)
 // POST   /api/documents       { document: { id?, name, size, type, pages, text } }
@@ -262,7 +344,7 @@ app.delete('/api/documents/:id', auth, async (req, res) => {
 const PUBLIC_FILES = new Set([
   'index.html', 'styles.css', 'core.js', 'auth.js', 'playlab.js',
   'instruments.js', 'experiments.js', 'analyze.js', 'daily.js', 'work.js',
-  'registry.js', 'manuals.js', 'exams.js',
+  'registry.js', 'manuals.js', 'exams.js', 'courses.js',
   'sitemap.xml', 'robots.txt',
 ]);
 // Vendored browser builds (copied from the npm packages listed in

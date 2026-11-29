@@ -21,12 +21,12 @@ if(typeof state.mode!=='string')state.mode='beginner';
 function save(){state.updatedAt=Date.now();try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){/* storage full or blocked (e.g. private mode): keep working in memory and never let a save crash init or a click */} renderXP(); if(window.LaboraAuth)LaboraAuth.scheduleSync();}
 // Replace local state with the server copy after login (server wins on
 // conflict — see auth.js / README). Re-renders everything that reads state.
-function applyServerState(data){const clean={...def,...data};if(window.LaboraAuth)LaboraAuth._applying=true;Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,clean);save();if(window.LaboraAuth)LaboraAuth._applying=false;renderXP();if(window.LaboraWork)LaboraWork.render();if(window.Labora&&Labora.renderCalendar)Labora.renderCalendar();}
+function applyServerState(data){const clean={...def,...data};if(window.LaboraAuth)LaboraAuth._applying=true;Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,clean);save();if(window.LaboraAuth)LaboraAuth._applying=false;renderXP();if(window.LaboraWork)LaboraWork.render();if(window.Labora&&Labora.renderCalendar)Labora.renderCalendar();if(window.LaboraCourses&&window.LaboraCourses.refreshFromServer)window.LaboraCourses.refreshFromServer().catch(()=>{});}
 var toastTimer=null;
 function toast(m){const t=document.getElementById('toast');if(!t)return;t.textContent=m;t.style.display='block';if(toastTimer)clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display='none',2600);}
 function renderXP(){const el=document.getElementById('xp-badge');if(el)el.textContent=`${state.xp} XP · Level ${1+Math.floor(state.xp/100)}`;}
 function addXP(n){state.xp+=n;save();toast(`+${n} XP`);}
-function saveNote(title,body){state.notes.unshift({title,body,date:new Date().toISOString()});save();toast('Saved to Notebook');if(window.LaboraWork)LaboraWork.render();}
+function saveNote(title,body,courseId){const note={title,body,date:new Date().toISOString()};if(courseId)note.courseId=courseId;state.notes.unshift(note);save();toast('Saved to Notebook');if(window.LaboraWork)LaboraWork.render();}
 function el(html){const d=document.createElement('div');d.innerHTML=html.trim();return d.firstElementChild;}
 function show(sec,sub){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));const s=document.getElementById('sec-'+sec);if(s)s.classList.add('active');window.scrollTo(0,0);
  // Self-heal: if a section's content never rendered (init interrupted,
@@ -71,6 +71,7 @@ var MODULES=[
  {name:'LaboraAnalyze',file:'analyze.js',hosts:['#gel-scan','#r-lab','#mol-list','#toolkit','#quiz']},
  {name:'LaboraManuals',file:'manuals.js',hosts:['#manual-upload','#manual-list']},
  {name:'LaboraExams',file:'exams.js',hosts:['#exams']},
+ {name:'LaboraCourses',file:'courses.js',hosts:['#courses']},
  {name:'LaboraDaily',file:'daily.js',hosts:['#daily-challenge','#concept-day','#daily-drills']},
  {name:'LaboraWork',file:'work.js',hosts:['#notebook','#calendar','#profile']}
 ];
@@ -153,7 +154,7 @@ function init(){
  if(hat)hat.addEventListener('click',()=>{var on=document.body.classList.toggle('show-all');hat.textContent=on?'Hide all sections ↑':'Show all sections ↓';});
  setMode(state.mode||'beginner',true);
  const hc=document.getElementById('home-cards');
- if(hc){hc.innerHTML=[['Play Lab','10 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyze','Gel Scan + R Code Lab','analyse'],['Manual-to-Lab','Turn your lab manual into a virtual lab','manuals']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
+ if(hc){hc.innerHTML=[['Play Lab','10 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['My Courses','Your courses — manuals, labs and weekly sessions in one place','courses'],['Analyze','Gel Scan + R Code Lab','analyse'],['Manual-to-Lab','Turn your lab manual into a virtual lab','manuals']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
  hc.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.nav)));}
  // Render each module in isolation, then VERIFY: one module throwing (or
  // never loading) must never blank out the rest, and a missing module is

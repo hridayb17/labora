@@ -901,19 +901,38 @@
       return;
     }
     docs.forEach(function (doc) {
+      var courseAssign = '';
+      if (window.LaboraCourses && typeof window.LaboraCourses.courseOptionsHtml === 'function') {
+        courseAssign = '<label style="margin-left:8px">Course <select class="doc-course-select">' +
+          window.LaboraCourses.courseOptionsHtml('') + '</select></label>' +
+          ' <button class="btn" type="button" data-assign-course="' + esc(doc.id) + '">Assign to course</button>';
+      }
       html += '<div class="card" style="margin-bottom:12px"><h3>' + esc(doc.name) + '</h3>' +
         '<p class="muted">' + fmtSize(doc.size || 0) + ' · ' + esc(doc.type || '') + (doc.pages ? ' · ' + doc.pages + ' pages' : '') + ' · ' + new Date(doc.createdAt).toLocaleDateString() + '</p>' +
         '<p>' + esc((doc.text || '').slice(0, PREVIEW_CHARS)) + ((doc.text || '').length > PREVIEW_CHARS ? '…' : '') + '</p>' +
         '<div class="row">' +
         '<button class="btn primary" type="button" data-analyse="' + esc(doc.id) + '">Analyse</button>' +
         '<button class="btn" type="button" data-replace="' + esc(doc.id) + '">Replace</button>' +
-        '<button class="btn" type="button" data-delete="' + esc(doc.id) + '">Delete</button></div></div>';
+        '<button class="btn" type="button" data-delete="' + esc(doc.id) + '">Delete</button>' + courseAssign + '</div></div>';
     });
     host.innerHTML = html;
     host.querySelectorAll('[data-analyse]').forEach(function (b) {
       b.addEventListener('click', function () {
         var doc = docs.filter(function (d) { return d.id === b.getAttribute('data-analyse'); })[0];
         if (doc) analyseDoc(doc);
+      });
+    });
+    host.querySelectorAll('[data-assign-course]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var card = b.closest('.card');
+        var sel = card ? card.querySelector('.doc-course-select') : null;
+        var courseId = sel ? sel.value : '';
+        if (!courseId) { L.toast('Pick a course first.'); return; }
+        if (window.LaboraCourses && window.LaboraCourses.assignManual(courseId, b.getAttribute('data-assign-course'))) {
+          L.toast('Manual assigned to that course.');
+        } else {
+          L.toast('That manual is already assigned to this course.');
+        }
       });
     });
     host.querySelectorAll('[data-delete]').forEach(function (b) {
@@ -1084,6 +1103,10 @@
       '<div class="row"><button class="btn primary" type="button" id="m-enter">Enter My Virtual Lab →</button>' +
       '<button class="btn" type="button" id="m-exam">Take a practical exam on this lab →</button>' +
       '<button class="btn" type="button" id="m-save-spec">Save lab summary to Notebook</button></div>' +
+      (window.LaboraCourses && typeof window.LaboraCourses.courseOptionsHtml === 'function'
+        ? '<div class="row" style="margin-top:8px"><label>Assign this lab to a course <select id="m-course-select">' + window.LaboraCourses.courseOptionsHtml('') + '</select></label> ' +
+          '<button class="btn" type="button" id="m-assign-course">Assign to course</button></div>'
+        : '') +
       '<div id="m-session"></div>';
 
     host.querySelectorAll('[data-open-ins]').forEach(function (b) {
@@ -1123,6 +1146,19 @@
       L.saveNote('Manual-to-Lab: ' + s.title, lines.join('\n'));
     });
     $('#m-enter', host).addEventListener('click', function () { renderSession($('#m-session')); });
+    var assignBtn = $('#m-assign-course', host);
+    if (assignBtn) assignBtn.addEventListener('click', function () {
+      var sel = $('#m-course-select', host);
+      var courseId = sel ? sel.value : '';
+      if (!courseId) { L.toast('Pick a course first.'); return; }
+      var ok = window.LaboraCourses.assignLab(courseId, {
+        id: s.id, title: s.title, sourceDoc: s.source ? s.source.documentName : '',
+        discipline: s.discipline,
+        preLabCount: s.quizzes && s.quizzes.preLab ? s.quizzes.preLab.length : 0,
+        postLabCount: s.quizzes && s.quizzes.postLab ? s.quizzes.postLab.length : 0
+      });
+      L.toast(ok ? 'Lab assigned to that course.' : 'That lab is already assigned to this course.');
+    });
     $('#m-exam', host).addEventListener('click', function () {
       if (window.LaboraExams && typeof window.LaboraExams.openForManual === 'function') window.LaboraExams.openForManual(s);
       else { L.show('learn'); L.toast('Practical Exams are in the Learn section.'); }
@@ -1234,6 +1270,7 @@
     render: render,
     extractInfo: extractInfo, buildSpec: buildSpec, validateSpec: validateSpec,
     extractFromFile: extractFromFile,
+    listDocs: function () { return docs.slice(); },
     getCurrentSpec: function () { return currentSpec; },
     getCurrentAnalysis: function () { return currentAnalysis; },
     SPEC_VERSION: SPEC_VERSION, MAX_TOTAL_BYTES: MAX_TOTAL_BYTES,

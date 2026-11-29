@@ -71,7 +71,14 @@
       applying = true;
       try { window.Labora.applyServerState(res.data); } finally { applying = false; }
       setSyncNote('Synced from your account.');
-    }).catch(function () { setSyncNote('Could not load your synced data — showing this browser’s copy.'); });
+    }).catch(function () { setSyncNote('Could not load your synced data — showing this browser’s copy.'); })
+      // Courses live in their own store (/api/courses, server-wins too):
+      // pull them after the main state so a login brings both.
+      .then(function () {
+        if (window.LaboraCourses && window.LaboraCourses.refreshFromServer) {
+          return window.LaboraCourses.refreshFromServer().catch(function () {});
+        }
+      });
   }
 
   // ---- UI ------------------------------------------------------------------
