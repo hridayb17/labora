@@ -494,6 +494,7 @@
     var host = $('#r-lab');
     if (!host) return;
     host.innerHTML =
+      '<button type="button" class="btn r-adv-toggle" id="r-adv-toggle">Advanced — R Code Lab (show)</button><div class="r-lab-body">' +
       '<p class="muted">Real R, running in your browser — nothing is uploaded anywhere. ' +
       'Pick a template to see plain-English commented code, edit it, then run it. ' +
       'R itself (WebR, ~30 MB) only downloads when you press <strong>Start R</strong>.</p>' +
@@ -507,8 +508,13 @@
         '<button class="btn" id="r-cancel" type="button" disabled>Cancel</button>' +
         '<span class="muted" id="r-status">R is not loaded yet.</span>' +
       '</div>' +
-      '<label>Output</label><pre id="r-out" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;white-space:pre-wrap;min-height:80px">Press "Start R", then "Run code".</pre>';
+      '<label>Output</label><pre id="r-out" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;white-space:pre-wrap;min-height:80px">Press "Start R", then "Run code".</pre></div>';
 
+    var advT = $('#r-adv-toggle', host);
+    if (advT) advT.addEventListener('click', function () {
+      var on = document.body.classList.toggle('show-rlab');
+      advT.textContent = on ? 'Advanced — R Code Lab (hide)' : 'Advanced — R Code Lab (show)';
+    });
     var btns = $('#r-template-btns', host);
     var codeBox = $('#r-code', host);
     var startBtn = $('#r-start', host);
@@ -827,6 +833,10 @@
     TOOLKIT.forEach(function (tool) {
       var card = document.createElement('div');
       card.className = 'card';
+      // Advanced calculators (hidden behind an expander in Beginner mode):
+      // Primer Tm, Serial dilution, RCF, Beer–Lambert. Molarity, Dilution,
+      // DNA purity and ΔΔCt stay visible for everyone.
+      if (['tm', 'serial', 'rcf', 'beer'].indexOf(tool.id) !== -1) card.classList.add('tk-advanced');
       card.style.marginBottom = '14px';
       var html = '<h3>' + esc(tool.title) + '</h3><p class="muted">' + esc(tool.hint) + '</p>';
       tool.inputs.forEach(function (inp) {
@@ -858,6 +868,16 @@
         out.innerHTML = h;
       });
     });
+    // "Advanced tools" expander (Beginner only — hidden by CSS in Expert,
+    // where all 8 calculators are visible at once).
+    var advBtn = document.createElement('button');
+    advBtn.type = 'button'; advBtn.className = 'btn tk-adv-toggle';
+    advBtn.textContent = 'Advanced tools — show 4 more calculators';
+    advBtn.addEventListener('click', function () {
+      var on = document.body.classList.toggle('show-adv');
+      advBtn.textContent = on ? 'Advanced tools — hide 4 calculators' : 'Advanced tools — show 4 more calculators';
+    });
+    host.appendChild(advBtn);
   }
 
   /* ============================================================

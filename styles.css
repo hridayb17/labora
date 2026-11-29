@@ -229,6 +229,36 @@ body.pl-dragging .pl-zone.over{border-color:var(--mint);box-shadow:0 0 0 4px rgb
 .ext-rotor-label{font-size:.85rem;color:var(--muted)}
 @media(max-width:640px){.spec-body{grid-template-columns:1fr}}
 
+/* ===== v1.3.9: Beginner / Experienced modes =====
+   Beginner (default): one clear start path, guided hints on, advanced
+   tools collapsed behind expanders. Experienced: everything visible,
+   hints collapsed. Nothing is removed in either mode — only hidden
+   until expanded. */
+/* Home: Beginner leads with the Start-here guide; the full card grid
+   hides behind "Show all sections". Experienced leads with the grid. */
+#home-start{display:none}
+body[data-mode="beginner"] #home-start{display:block}
+#home-all-toggle{display:none}
+body[data-mode="beginner"] #home-all-toggle{display:inline-block}
+body[data-mode="beginner"] #home-cards{display:none}
+body[data-mode="beginner"].show-all #home-cards{display:grid}
+body[data-mode="expert"] #home-cards{display:grid}
+/* Toolkit: the 4 advanced calculators collapse in Beginner. */
+.tk-adv-toggle{display:none}
+body[data-mode="beginner"] .tk-adv-toggle{display:inline-block}
+body[data-mode="beginner"] .tk-advanced{display:none}
+body[data-mode="beginner"].show-adv .tk-advanced{display:block}
+/* R Code Lab: collapsed behind an expander in Beginner (Gel Scan stays
+   visible — it is a separate section). */
+.r-adv-toggle{display:none}
+body[data-mode="beginner"] .r-adv-toggle{display:inline-block}
+body[data-mode="beginner"] .r-lab-body{display:none}
+body[data-mode="beginner"].show-rlab .r-lab-body{display:block}
+/* Guided experiments: procedure + checkpoints visible in Beginner,
+   collapsed behind the "Show procedure" toggle in Experienced. */
+body[data-mode="expert"] .exp-steps,body[data-mode="expert"] .exp-checks{display:none}
+body[data-mode="expert"] .stage-inner.show-proc .exp-steps,body[data-mode="expert"] .stage-inner.show-proc .exp-checks{display:block}
+
 /* --- Load-error banner: shown when a module fails to load or throws.
    A failed section must be visible on the page (with the real error and
    a Retry button), never silently blank. --- */

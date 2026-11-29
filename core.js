@@ -1,6 +1,6 @@
 // Labora core — state, navigation, Notebook (localStorage), XP, drag helper.
 // Version shown in the footer so a live check can confirm which build is deployed.
-window.LABORA_VERSION = '1.3.8';
+window.LABORA_VERSION = '1.3.9';
 // Contract for modules: each module exposes Labora.renderXxx() called from Labora.init().
 // Modules may use: Labora.state, Labora.save(), Labora.addXP(n), Labora.saveNote(title, body),
 // Labora.toast(msg), Labora.el(html) -> element, Labora.makeDraggable(el, data), Labora.dropZone(el, onDrop).
@@ -134,6 +134,8 @@ function init(){
  document.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>{show(b.dataset.nav,b.dataset.sub); if(b.dataset.sub==='calendar'&&Labora.renderCalendar)Labora.renderCalendar();}));
  document.getElementById('mode-beginner').onclick=()=>setMode('beginner');
  document.getElementById('mode-expert').onclick=()=>setMode('expert');
+ var hat=document.getElementById('home-all-toggle');
+ if(hat)hat.addEventListener('click',()=>{var on=document.body.classList.toggle('show-all');hat.textContent=on?'Hide all sections ↑':'Show all sections ↓';});
  setMode(state.mode||'beginner',true);
  const hc=document.getElementById('home-cards');
  if(hc){hc.innerHTML=[['Play Lab','7 drag-and-drop bench games','play'],['Virtual Lab','12 simulated instruments','lab'],['Experiments','10 guided experiments','experiments'],['Analyze','Gel Scan + R Code Lab','analyse']].map(([t,d,s])=>`<div class="card"><h3>${t}</h3><p>${d}</p><button class="btn" data-nav="${s}">Open →</button></div>`).join('');
@@ -144,6 +146,11 @@ function init(){
  renderAllModules();
  checkModules();
 }
-function setMode(m,silent){state.mode=m;save();document.getElementById('mode-beginner').classList.toggle('active',m==='beginner');document.getElementById('mode-expert').classList.toggle('active',m==='expert');document.body.dataset.mode=m;if(!silent)toast(m==='beginner'?'Beginner mode — simple, guided':'Experienced mode — full tools');}
+function setMode(m,silent){state.mode=m;save();document.getElementById('mode-beginner').classList.toggle('active',m==='beginner');document.getElementById('mode-expert').classList.toggle('active',m==='expert');document.body.dataset.mode=m;
+ // Expander state belongs to Beginner: switching back to Beginner always
+ // starts collapsed again (advanced tools, R Code Lab, full card grid);
+ // switching to Experienced shows everything at once.
+ if(m==='beginner'){document.body.classList.remove('show-adv','show-rlab','show-all');var hat=document.getElementById('home-all-toggle');if(hat)hat.textContent='Show all sections ↓';}
+ if(!silent)toast(m==='beginner'?'Beginner mode — simple, guided':'Experienced mode — full tools');}
 window.Labora={state,save,toast,addXP,saveNote,el,show,makeDraggable,dropZone,init,renderXP,setMode,applyServerState,retryModules,checkModules};
 })();

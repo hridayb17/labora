@@ -59,6 +59,16 @@
     );
     stage.appendChild(wrap);
     setTimeout(function () { stage.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30);
+    // Procedure toggle: visible in Beginner (guided), collapsed in Expert
+    // (CSS hides .exp-steps/.exp-checks until .show-proc is set). The
+    // button is always there, so either mode can flip it.
+    var showProc = !(L.state && L.state.mode === 'expert');
+    var procBtn = L.el('<button type="button" class="btn" data-exp-proc style="margin-top:10px"></button>');
+    function paintProc() { procBtn.textContent = showProc ? 'Hide procedure ↑' : 'Show procedure ↓'; wrap.classList.toggle('show-proc', showProc); }
+    procBtn.addEventListener('click', function () { showProc = !showProc; paintProc(); });
+    var procH = wrap.querySelector('h3');
+    if (procH) procH.parentNode.insertBefore(procBtn, procH.nextSibling);
+    paintProc();
     var ol = $(".exp-steps", wrap);
     def.steps.forEach(function (s) { var li = document.createElement("li"); li.textContent = s; ol.appendChild(li); });
     var checks = $(".exp-checks", wrap);

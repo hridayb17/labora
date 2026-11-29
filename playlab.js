@@ -125,7 +125,7 @@
       scoreEl: $(".pl-score", wrap),
       resultEl: $(".pl-result", wrap),
       finished: false,
-      setStep: function (t, h) { api.stepEl.textContent = t; api._hint = h || ""; },
+      setStep: function (t, h) { api.stepEl.textContent = t; api._hint = h || ""; if (L.state && L.state.mode === 'beginner' && h) { api.hintEl.textContent = "Hint: " + h; } },
       showHint: function () { api.hintEl.textContent = api._hint ? "Hint: " + api._hint : "No hint for this step."; },
       showMe: function (fn, msg) { if (fn) fn(); if (msg) { api.hintEl.textContent = "Show me: " + msg; L.toast(msg); } }
     };
