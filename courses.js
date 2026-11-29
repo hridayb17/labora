@@ -787,7 +787,7 @@
       '<label>Date <input type="date" name="date" value="' + esc(editing ? (editing.date || '') : '') + '"></label>' +
       '<label>Time <input type="time" name="time" value="' + esc(editing ? (editing.time || '') : '') + '"></label>' +
       '<label>Linked manual <select name="manualId"><option value="">— None —</option>' + docs.map(function (d) {
-        return '<option value="' + esc(d.id) + '"' + (editing && editing.manualId === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+        return '<option value="' + esc(d.id) + '"' + (editing && editing.manualId === d.id ? ' selected' : '') + '>' + esc(manualName(d.id)) + '</option>';
       }).join('') + '</select></label>' +
       '<label>Linked virtual lab <select name="labId"><option value="">— None —</option>' + c.labs.map(function (l) {
         return '<option value="' + esc(l.id) + '"' + (editing && editing.labId === l.id ? ' selected' : '') + '>' + esc(l.title) + '</option>';
@@ -805,7 +805,7 @@
         : '<p class="muted">No manuals assigned to this course yet.</p>') +
       '<form id="assign-manual-form" class="form-stack"><label>Assign an uploaded manual <select name="manualId">' +
       docs.filter(function (d) { return c.manualIds.indexOf(d.id) === -1; }).map(function (d) {
-        return '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>';
+        return '<option value="' + esc(d.id) + '">' + esc(manualName(d.id)) + '</option>';
       }).join('') + '</select></label>' +
       '<div class="form-actions"><button type="submit" class="btn-primary" ' + (docs.filter(function (d) { return c.manualIds.indexOf(d.id) === -1; }).length ? '' : 'disabled') + '>Assign manual</button> ' +
       '<button type="button" class="btn" data-goto-manuals>Upload a manual →</button></div></form>' +

@@ -951,6 +951,13 @@
   function renderConfig(host) {
     if (!host) return;
     var manual = currentManualSource();
+    // The source-manual option shows the same distinguishing label as
+    // every other document dropdown (docLabel: duplicate names get
+    // date/size appended, unique names stay plain).
+    var manualLabel = manual ? manual.name : '';
+    if (manual && manual.doc && window.LaboraManuals && typeof window.LaboraManuals.docLabel === 'function' && typeof window.LaboraManuals.listDocs === 'function') {
+      try { manualLabel = window.LaboraManuals.docLabel(manual.doc, window.LaboraManuals.listDocs()); } catch (e) { /* keep plain name */ }
+    }
     var modeHtml = Object.keys(MODES).map(function (id) {
       var m = MODES[id];
       return '<label class="card exam-mode" style="cursor:pointer"><input type="radio" name="exam-mode" value="' + id + '"' + (id === 'guided' ? ' checked' : '') + '> <strong>' + esc(m.label) + '</strong><br><span class="muted">' + esc(m.desc) + ' +' + m.xp + ' XP on completion.</span></label>';
@@ -964,7 +971,7 @@
           '<option value="bank">General question bank</option>' +
           '<option value="sample">Sample MBG manual (DNA Extraction)</option>' +
           '<option value="sample-micro">Sample Microbiology manual (Bacterial Growth Curve)</option>' +
-          (manual ? '<option value="manual">' + esc(manual.name) + ' (your generated lab)</option>' : '') +
+          (manual ? '<option value="manual">' + esc(manualLabel) + ' (your generated lab)</option>' : '') +
         '</select></div>' +
         '<div><label for="exam-count">Questions</label><select id="exam-count"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></div>' +
         '<div><label for="exam-diff">Difficulty</label><select id="exam-diff"><option value="mixed" selected>Mixed</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></div>' +

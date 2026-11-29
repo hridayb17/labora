@@ -19,5 +19,5 @@
     "start": "node server.js",
     "test": "node --test tests/manuals.test.js tests/instruments.test.js tests/molview.test.js tests/exams.test.js tests/courses.test.js tests/workflow.test.js tests/concepts.test.js"
   },
-  "version": "2.1.0"
+  "version": "2.1.1"
 }

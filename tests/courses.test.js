@@ -350,6 +350,38 @@ test('UI: assign a manual and a generated lab; note, result, observation, refere
   assert.equal(window.__lastSection, 'learn');
 });
 
+test('UI: duplicate-named documents are distinguishable in both manual dropdowns', () => {
+  const window = makeWindow();
+  window.__docs = [
+    { id: 'doc-1', name: 'Pasted manual', size: 437, createdAt: '2026-11-28T10:00:00.000Z' },
+    { id: 'doc-2', name: 'Pasted manual', size: 1434, createdAt: '2026-11-28T15:30:00.000Z' },
+  ];
+  // Same rule as LaboraManuals.docLabel (manuals.js): a duplicate name
+  // gets its date/time and size appended; a unique name stays plain.
+  window.LaboraManuals.docLabel = function (doc, all) {
+    var dup = (all || []).some(function (x) { return x.id !== doc.id && x.name === doc.name; });
+    if (!dup) return doc.name;
+    var when = new Date(doc.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    var size = doc.size < 1024 ? doc.size + ' B' : (doc.size / 1024).toFixed(1) + ' KB';
+    return doc.name + ' — ' + when + ' · ' + size;
+  };
+  const C = window.LaboraCourses;
+  setVal(window, '#course-new-form input[name="name"]', 'Molecular Biology and Genetics');
+  submit(window, '#course-new-form');
+  // Creating a course opens its detail view straight away.
+  assert.match(text(window), /No sessions yet/);
+  // "Linked manual" dropdown on the weekly-session form.
+  var linked = qa(window, '#session-form select[name="manualId"] option').filter(function (o) { return o.value; }).map(function (o) { return o.textContent; });
+  assert.equal(linked.length, 2, 'both same-named docs are offered');
+  assert.notEqual(linked[0], linked[1], 'the two "Pasted manual" options must read differently');
+  assert.match(linked[0], /Pasted manual/);
+  assert.match(linked[1], /Pasted manual/);
+  // "Assign an uploaded manual" dropdown.
+  var assign = qa(window, '#assign-manual-form select[name="manualId"] option').map(function (o) { return o.textContent; });
+  assert.equal(assign.length, 2, 'both same-named docs are offered for assignment');
+  assert.notEqual(assign[0], assign[1], 'the two "Pasted manual" assign options must read differently');
+});
+
 test('UI: localStorage fallback — courses survive a reload while signed out', () => {
   const first = makeWindow();
   setVal(first, '#course-new-form input[name="name"]', 'Cell Biology');
