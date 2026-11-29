@@ -688,6 +688,651 @@
   }
 
   /* ============================================================
+   * 3. TOOLKIT — pure maths (Phase 3 part 5)
+   * Every new calculator below is a pure function on TK: same input
+   * always gives the same output, invalid input returns an honest
+   * error (never an invented result), and the formula, substituted
+   * values, units and assumptions travel with the answer so the UI
+   * can show the working and save it to the Notebook.
+   * Reuse, in order of preference (checked at call time, so the
+   * Toolkit still works if another module failed to load):
+   *   - window.LaboraResults (Results Analyzer): describeStats,
+   *     linearRegression, lineweaverBurk, standardCurveFit,
+   *     beerLambert, convertUnit, chartSVG.
+   *   - window.LaboraInstruments.Models (microscope, spectro):
+   *     totalMagnification, fieldOfViewUm, beerLambertC.
+   *   - Local fallbacks below, using the identical formulas, so a
+   *     missing module degrades to the same numbers, not to nothing.
+   * Exposed as window.LaboraAnalyze.toolkit and (for Node tests)
+   * as module.exports — same pattern as results.js.
+   * ============================================================ */
+  function tkErr(msg) { return { result: msg, working: [], error: true }; }
+  function tkOk(result, working, extra) {
+    var o = { result: result, working: working || [] };
+    if (extra) { var k; for (k in extra) o[k] = extra[k]; }
+    return o;
+  }
+  function RA() { return (typeof window !== 'undefined' && window.LaboraResults) || null; }
+  function INST() { return (typeof window !== 'undefined' && window.LaboraInstruments && window.LaboraInstruments.Models) || null; }
+
+  // Ordinary least squares. Null below 2 points or with no variation
+  // in x — same contract as LaboraResults.linearRegression.
+  function tkLinearFit(xs, ys) {
+    var pairs = [], i;
+    var n = Math.min((xs || []).length, (ys || []).length);
+    for (i = 0; i < n; i++) {
+      if (isFinite(xs[i]) && isFinite(ys[i])) pairs.push([xs[i], ys[i]]);
+    }
+    if (pairs.length < 2) return null;
+    var mx = 0, my = 0;
+    pairs.forEach(function (p) { mx += p[0]; my += p[1]; });
+    mx /= pairs.length; my /= pairs.length;
+    var sxx = 0, sxy = 0, syy = 0;
+    pairs.forEach(function (p) {
+      sxx += (p[0] - mx) * (p[0] - mx);
+      sxy += (p[0] - mx) * (p[1] - my);
+      syy += (p[1] - my) * (p[1] - my);
+    });
+    if (sxx === 0) return null;
+    var slope = sxy / sxx;
+    var intercept = my - slope * mx;
+    return { n: pairs.length, slope: slope, intercept: intercept, r2: syy === 0 ? 1 : (sxy * sxy) / (sxx * syy) };
+  }
+  // Descriptive statistics (sample SD, n−1). Null on empty input;
+  // SD/SEM are null below n=2 — same contract as describeStats.
+  function tkDescribeStats(vals) {
+    var vs = (vals || []).filter(function (v) { return typeof v === 'number' && isFinite(v); });
+    var n = vs.length;
+    if (!n) return null;
+    var mean = vs.reduce(function (a, b) { return a + b; }, 0) / n;
+    var sd = null, sem = null;
+    if (n > 1) {
+      var ss = vs.reduce(function (a, v) { return a + (v - mean) * (v - mean); }, 0);
+      sd = Math.sqrt(ss / (n - 1));
+      sem = sd / Math.sqrt(n);
+    }
+    var sorted = vs.slice().sort(function (a, b) { return a - b; });
+    var median = n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+    return { n: n, mean: mean, median: median, sd: sd, sem: sem, min: sorted[0], max: sorted[n - 1] };
+  }
+  function tkDescribe(values) {
+    var ra = RA();
+    if (ra && typeof ra.describeStats === 'function') {
+      var d = ra.describeStats(values);
+      if (!d) return null;
+      // describeStats has no median; compute it locally from the values.
+      var vs = (values || []).filter(function (v) { return typeof v === 'number' && isFinite(v); }).sort(function (a, b) { return a - b; });
+      d.median = vs.length % 2 ? vs[(vs.length - 1) / 2] : (vs[vs.length / 2 - 1] + vs[vs.length / 2]) / 2;
+      return d;
+    }
+    return tkDescribeStats(values);
+  }
+  function tkRegression(xs, ys) {
+    var ra = RA();
+    if (ra && typeof ra.linearRegression === 'function') return ra.linearRegression(xs, ys);
+    return tkLinearFit(xs, ys);
+  }
+  // Lineweaver–Burk: 1/v against 1/[S]; Vmax = 1/intercept,
+  // Km = slope × Vmax. Null when the fit is non-physical — same
+  // contract as LaboraResults.lineweaverBurk.
+  function tkLineweaverBurk(rows) {
+    var ra = RA();
+    if (ra && typeof ra.lineweaverBurk === 'function') return ra.lineweaverBurk(rows);
+    var xs = [], ys = [];
+    (rows || []).forEach(function (r) {
+      if (isFinite(r.x) && isFinite(r.y) && r.x > 0 && r.y > 0) { xs.push(1 / r.x); ys.push(1 / r.y); }
+    });
+    var fit = tkLinearFit(xs, ys);
+    if (!fit || fit.intercept <= 0) return null;
+    var vmax = 1 / fit.intercept;
+    return { km: fit.slope * vmax, vmax: vmax, r2: fit.r2, n: fit.n, slope: fit.slope, intercept: fit.intercept };
+  }
+  function tkBeerC(A, eps, l) {
+    var ra = RA();
+    if (ra && typeof ra.beerLambert === 'function') {
+      var c = ra.beerLambert(A, eps, l);
+      if (c != null) return c;
+    }
+    var inst = INST();
+    if (inst && typeof inst.beerLambertC === 'function') return inst.beerLambertC(A, eps, l);
+    return A / (eps * l);
+  }
+  // Unit conversion. Delegates to LaboraResults.convertUnit when it
+  // loaded; the local table below uses the identical factors, so the
+  // fallback gives the same numbers.
+  var TK_UNIT_TABLE = {
+    conc: { 'M': 1, 'mM': 1e-3, 'µM': 1e-6, 'nM': 1e-9 },
+    massconc: { 'g/L': 1, 'mg/mL': 1, 'µg/mL': 1e-3, 'ng/µL': 1e-3, 'mg/L': 1e-3 },
+    volume: { 'L': 1, 'mL': 1e-3, 'µL': 1e-6 },
+    length: { 'm': 1, 'cm': 1e-2, 'mm': 1e-3, 'µm': 1e-6, 'nm': 1e-9 },
+    mass: { 'g': 1, 'mg': 1e-3, 'µg': 1e-6, 'ng': 1e-9 },
+    temp: { '°C': 'c', 'K': 'k', '°F': 'f' }
+  };
+  var TK_UNIT_FAMILY = {
+    'M': 'conc', 'mM': 'conc', 'µM': 'conc', 'nM': 'conc',
+    'g/L': 'massconc', 'mg/mL': 'massconc', 'µg/mL': 'massconc', 'ng/µL': 'massconc', 'mg/L': 'massconc',
+    'L': 'volume', 'mL': 'volume', 'µL': 'volume',
+    'm': 'length', 'cm': 'length', 'mm': 'length', 'µm': 'length', 'nm': 'length',
+    'g': 'mass', 'mg': 'mass', 'µg': 'mass', 'ng': 'mass',
+    '°C': 'temp', 'K': 'temp', '°F': 'temp'
+  };
+  function tkConvertUnitLocal(value, from, to) {
+    if (!isFinite(value) || !from || !to) return null;
+    if (from === to) return value;
+    var fam = TK_UNIT_FAMILY[from];
+    if (!fam || fam !== TK_UNIT_FAMILY[to]) return null;
+    if (fam === 'temp') {
+      var c;
+      if (from === '°C') c = value;
+      else if (from === 'K') c = value - 273.15;
+      else if (from === '°F') c = (value - 32) * 5 / 9;
+      else return null;
+      if (to === '°C') return c;
+      if (to === 'K') return c + 273.15;
+      if (to === '°F') return c * 9 / 5 + 32;
+      return null;
+    }
+    return value * TK_UNIT_TABLE[fam][from] / TK_UNIT_TABLE[fam][to];
+  }
+  function tkConvertUnit(value, from, to) {
+    var ra = RA();
+    if (ra && typeof ra.convertUnit === 'function') {
+      // Results Analyzer uses 'C'/'K'/'F' for temperature; translate.
+      var rf = { '°C': 'C', 'K': 'K', '°F': 'F' }[from] || from;
+      var rt = { '°C': 'C', 'K': 'K', '°F': 'F' }[to] || to;
+      var c = ra.convertUnit(value, rf, rt);
+      if (c != null) return c;
+      if (from === to && isFinite(value)) return value;
+      return null;
+    }
+    return tkConvertUnitLocal(value, from, to);
+  }
+  // Small SVG scatter plot with an optional fit line. Used only when
+  // the Results Analyzer (chartSVG) did not load; same dark palette
+  // and labelled axes, so the fallback looks and reads the same.
+  function tkChartSVG(rows, xLabel, yLabel, fit) {
+    var pts = (rows || []).filter(function (r) { return isFinite(r.x) && isFinite(r.y); });
+    if (!pts.length) return '';
+    var W = 640, H = 360, ML = 64, MR = 16, MT = 16, MB = 56;
+    var xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
+    var y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+    if (x0 === x1) { x0 -= 1; x1 += 1; }
+    if (y0 === y1) { y0 -= 1; y1 += 1; }
+    var xp = (x1 - x0) * 0.08, yp = (y1 - y0) * 0.12;
+    x0 -= xp; x1 += xp; y0 -= yp; y1 += yp;
+    if (fit && isFinite(fit.slope)) {
+      y0 = Math.min(y0, fit.intercept + fit.slope * x0);
+      y1 = Math.max(y1, fit.intercept + fit.slope * x1);
+    }
+    function X(v) { return ML + (v - x0) / (x1 - x0) * (W - ML - MR); }
+    function Y(v) { return H - MB - (v - y0) / (y1 - y0) * (H - MT - MB); }
+    function tick(v) { return String(Math.round(v * 1000) / 1000); }
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Chart of ' + esc(yLabel || 'y') + ' against ' + esc(xLabel || 'x') + '" style="background:#0B141A;border:1px solid #30434C;border-radius:10px">';
+    var i, t;
+    for (i = 0; i <= 4; i++) {
+      t = x0 + (x1 - x0) * i / 4;
+      s += '<line x1="' + X(t) + '" y1="' + (H - MB) + '" x2="' + X(t) + '" y2="' + MT + '" stroke="#30434C" stroke-width="1"/>';
+      s += '<text x="' + X(t) + '" y="' + (H - MB + 18) + '" font-size="11" fill="#94A3B8" text-anchor="middle">' + esc(tick(t)) + '</text>';
+    }
+    for (i = 0; i <= 4; i++) {
+      t = y0 + (y1 - y0) * i / 4;
+      s += '<line x1="' + ML + '" y1="' + Y(t) + '" x2="' + (W - MR) + '" y2="' + Y(t) + '" stroke="#30434C" stroke-width="1"/>';
+      s += '<text x="' + (ML - 8) + '" y="' + (Y(t) + 4) + '" font-size="11" fill="#94A3B8" text-anchor="end">' + esc(tick(t)) + '</text>';
+    }
+    s += '<line x1="' + ML + '" y1="' + (H - MB) + '" x2="' + (W - MR) + '" y2="' + (H - MB) + '" stroke="#94A3B8" stroke-width="1.5"/>';
+    s += '<line x1="' + ML + '" y1="' + MT + '" x2="' + ML + '" y2="' + (H - MB) + '" stroke="#94A3B8" stroke-width="1.5"/>';
+    s += '<text x="' + ((W + ML) / 2) + '" y="' + (H - 8) + '" font-size="12" fill="#F5F7FA" text-anchor="middle">' + esc(xLabel || 'x') + '</text>';
+    s += '<text x="16" y="' + ((H - MB + MT) / 2) + '" font-size="12" fill="#F5F7FA" text-anchor="middle" transform="rotate(-90 16 ' + ((H - MB + MT) / 2) + ')">' + esc(yLabel || 'y') + '</text>';
+    if (fit && isFinite(fit.slope)) {
+      s += '<line x1="' + X(x0) + '" y1="' + Y(fit.intercept + fit.slope * x0) + '" x2="' + X(x1) + '" y2="' + Y(fit.intercept + fit.slope * x1) + '" stroke="#A28AFF" stroke-width="2"><title>Fit: y = ' + fmt(fit.slope) + 'x + ' + fmt(fit.intercept) + ', R² = ' + fmt(fit.r2) + '</title></line>';
+    }
+    pts.forEach(function (p) {
+      s += '<circle cx="' + X(p.x) + '" cy="' + Y(p.y) + '" r="4.5" fill="#46E8B1" stroke="#0B141A" stroke-width="1"><title>' + esc((xLabel || 'x') + ': ' + p.x + ' · ' + (yLabel || 'y') + ': ' + p.y) + '</title></circle>';
+    });
+    return s + '</svg>';
+  }
+  function tkChart(rows, xLabel, yLabel, fit) {
+    var ra = RA();
+    if (ra && typeof ra.chartSVG === 'function') {
+      var svg = ra.chartSVG({ rows: rows, xLabel: xLabel, yLabel: yLabel, xUnit: '', yUnit: '' }, { fit: fit || null });
+      if (svg) return svg;
+    }
+    return tkChartSVG(rows, xLabel, yLabel, fit);
+  }
+
+  // --- Sequence helpers (shared by the GC, reverse-complement and
+  // sequence-statistics calculators) ---
+  function cleanSequence(raw) {
+    return String(raw == null ? '' : raw).toUpperCase().replace(/\s+/g, '');
+  }
+  function invalidBases(seq, allowed) {
+    var bad = [];
+    seq.split('').forEach(function (b) {
+      if (allowed.indexOf(b) === -1 && bad.indexOf(b) === -1) bad.push(b);
+    });
+    return bad;
+  }
+  function parseNumberList(text) {
+    // Strict: every token must be a finite number. Returns
+    // {values} or {error} naming the first bad token.
+    var tokens = String(text == null ? '' : text).split(/[,\s;]+/).filter(function (t) { return t.length > 0; });
+    if (!tokens.length) return { error: 'Enter at least one number.' };
+    var values = [];
+    for (var i = 0; i < tokens.length; i++) {
+      var n = Number(tokens[i]);
+      if (!isFinite(n)) return { error: '“' + tokens[i] + '” is not a number — check the list and try again.' };
+      values.push(n);
+    }
+    return { values: values };
+  }
+  function parsePairs(text) {
+    // One "x, y" pair per line (comma, semicolon or space separated).
+    // Returns {rows} or {error} naming the first bad line.
+    var lines = String(text == null ? '' : text).split(/\r?\n/);
+    var rows = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      var parts = line.split(/[,;\s]+/).filter(function (t) { return t.length > 0; });
+      if (parts.length !== 2) return { error: 'Line ' + (i + 1) + ' (“' + line + '”) needs exactly two numbers, x and y.' };
+      var x = Number(parts[0]), y = Number(parts[1]);
+      if (!isFinite(x) || !isFinite(y)) return { error: 'Line ' + (i + 1) + ' (“' + line + '”) needs two numbers — check it and try again.' };
+      rows.push({ x: x, y: y });
+    }
+    if (!rows.length) return { error: 'Enter at least one “x, y” pair, one pair per line.' };
+    return { rows: rows };
+  }
+
+  // Standard atomic weights (IUPAC 2021, g/mol) for the 31 elements
+  // in the table below. The table is stated on the calculator so a
+  // student can check any value against a periodic table.
+  var TK_ELEMENTS = {
+    H: 1.008, He: 4.003, Li: 6.94, B: 10.81, C: 12.011, N: 14.007, O: 15.999,
+    F: 18.998, Na: 22.990, Mg: 24.305, Al: 26.982, Si: 28.085, P: 30.974,
+    S: 32.06, Cl: 35.45, K: 39.098, Ca: 40.078, Cr: 51.996, Mn: 54.938,
+    Fe: 55.845, Co: 58.933, Ni: 58.693, Cu: 63.546, Zn: 65.38, Br: 79.904,
+    Ag: 107.87, I: 126.90, Ba: 137.33, Pt: 195.08, Au: 196.97, Hg: 200.59, Pb: 207.2
+  };
+  function parseFormula(formula) {
+    // Parses e.g. H2SO4, C6H12O6, Ca(OH)2. Returns {counts} or {error}.
+    var s = String(formula == null ? '' : formula).replace(/\s+/g, '');
+    if (!s) return { error: 'Enter a chemical formula, e.g. H2SO4.' };
+    if (s.indexOf('·') !== -1 || s.indexOf('.') !== -1) return { error: 'Hydrates (e.g. CuSO4·5H2O) are not supported — enter the anhydrous formula, or add the waters by hand.' };
+    var i = 0;
+    function readNumber() {
+      var start = i;
+      while (i < s.length && s[i] >= '0' && s[i] <= '9') i++;
+      return start === i ? 1 : parseInt(s.slice(start, i), 10);
+    }
+    function readGroup() {
+      var counts = {};
+      while (i < s.length) {
+        var ch = s[i];
+        if (ch === '(') {
+          i++;
+          var inner = readGroup();
+          if (inner.error) return inner;
+          if (i >= s.length || s[i] !== ')') return { error: 'Unbalanced brackets in “' + s + '” — every “(” needs a matching “)”' };
+          i++;
+          var mult = readNumber();
+          var el;
+          for (el in inner.counts) counts[el] = (counts[el] || 0) + inner.counts[el] * mult;
+        } else if (ch === ')') {
+          return { counts: counts };
+        } else if (ch >= 'A' && ch <= 'Z') {
+          var sym = ch;
+          i++;
+          if (i < s.length && s[i] >= 'a' && s[i] <= 'z') { sym += s[i]; i++; }
+          if (!TK_ELEMENTS[sym]) return { error: '“' + sym + '” is not in the table of 31 common elements used here — check the spelling (e.g. “Cl” not “CL”).' };
+          var n = readNumber();
+          counts[sym] = (counts[sym] || 0) + n;
+        } else {
+          return { error: 'Cannot read “' + s + '” at character ' + (i + 1) + ' (“' + ch + '”) — use element symbols with optional counts, e.g. H2SO4.' };
+        }
+      }
+      return { counts: counts };
+    }
+    var out = readGroup();
+    if (out.error) return out;
+    if (i < s.length) return { error: 'Cannot read “' + s + '” — check the formula and try again.' };
+    if (!Object.keys(out.counts).length) return { error: 'Enter a chemical formula, e.g. H2SO4.' };
+    return out;
+  }
+  // Average residue masses (Da) for a single strand with 5′-OH and
+  // 3′-OH ends — nucleotide mass minus H2O. Ignores modifications,
+  // salts and terminal phosphates; dsDNA is roughly twice the
+  // single-strand value (two strands).
+  var TK_BASE_MASS = {
+    DNA: { A: 313.21, T: 304.20, G: 329.21, C: 289.18 },
+    RNA: { A: 329.21, U: 306.17, G: 345.21, C: 305.18 }
+  };
+
+  var TK = {
+    molWeight: function (formula) {
+      var parsed = parseFormula(formula);
+      if (parsed.error) return tkErr(parsed.error);
+      var total = 0, lines = [];
+      Object.keys(parsed.counts).sort().forEach(function (el) {
+        var n = parsed.counts[el], w = TK_ELEMENTS[el];
+        total += n * w;
+        lines.push(el + ' × ' + n + ' = ' + n + ' × ' + w + ' = ' + fmt(n * w, 3) + ' g/mol');
+      });
+      lines.push('Molecular weight = ' + fmt(total, 3) + ' g/mol');
+      return tkOk('Molecular weight of ' + String(formula).replace(/\s+/g, '') + ' ≈ ' + fmt(total, 3) + ' g/mol', lines,
+        { value: total, tableNote: 'Atomic weights used (IUPAC 2021): H 1.008, C 12.011, N 14.007, O 15.999, S 32.06, P 30.974, Cl 35.45, Na 22.990, K 39.098, Ca 40.078, Fe 55.845, Mg 24.305, Zn 65.38, and 18 more common elements.' });
+    },
+    percentSolution: function (v) {
+      var kind = v.kind || 'w/v';
+      var unitSolute = kind === 'v/v' ? 'mL' : 'g';
+      var unitTotal = kind === 'w/w' ? 'g' : 'mL';
+      if (v.task === 'makeup') {
+        if (!(v.pct >= 0) || !(v.target > 0)) return tkErr('Enter a percentage (0 or more) and a total amount greater than 0.');
+        if (v.pct > 100) return tkErr('A percentage solution cannot be over 100% — check the percentage.');
+        var solute = (v.pct / 100) * v.target;
+        var solvent = v.target - solute;
+        return tkOk('To make ' + v.target + ' ' + unitTotal + ' of ' + v.pct + '% ' + kind + ': use ' + fmt(solute, 2) + ' ' + unitSolute + ' of solute, then add solvent to ' + v.target + ' ' + unitTotal,
+          ['Solute = (% ÷ 100) × total = (' + v.pct + ' ÷ 100) × ' + v.target + ' = ' + fmt(solute, 2) + ' ' + unitSolute,
+            'Solvent/diluent to add ≈ ' + fmt(solvent, 2) + ' ' + unitTotal + ' (' + v.target + ' − ' + fmt(solute, 2) + ').',
+            '% ' + kind + ' means ' + (kind === 'w/v' ? 'grams of solute per 100 mL of solution.' : kind === 'v/v' ? 'mL of solute per 100 mL of solution.' : 'grams of solute per 100 g of solution.')]);
+      }
+      if (!(v.solute >= 0) || !(v.total > 0)) return tkErr('Enter a solute amount (0 or more) and a total amount greater than 0.');
+      var pct = (v.solute / v.total) * 100;
+      if (pct > 100) return tkErr('That is over 100% — the solute amount cannot exceed the total. Check the amounts and units.');
+      return tkOk('Concentration = ' + fmt(pct, 2) + '% ' + kind,
+        ['% ' + kind + ' = (solute ÷ total) × 100 = (' + v.solute + ' ' + unitSolute + ' ÷ ' + v.total + ' ' + unitTotal + ') × 100 = ' + fmt(pct, 2) + '%',
+          kind === 'w/v' ? 'w/v: grams of solute per 100 mL of solution.' : kind === 'v/v' ? 'v/v: mL of solute per 100 mL of solution.' : 'w/w: grams of solute per 100 g of solution.']);
+    },
+    unitConvert: function (value, from, to) {
+      if (!isFinite(value)) return tkErr('Enter a number to convert.');
+      if (!from || !to) return tkErr('Pick the “from” and “to” units.');
+      if (!TK_UNIT_FAMILY[from] || !TK_UNIT_FAMILY[to]) return tkErr('Unknown unit — pick both units from the lists.');
+      var out = tkConvertUnit(value, from, to);
+      if (out == null) return tkErr('Cannot convert ' + from + ' to ' + to + ' — they measure different kinds of quantity. Convert within length, mass, volume, concentration or temperature.');
+      var factor = tkConvertUnit(1, from, to);
+      var lines = ['1 ' + from + ' = ' + (factor == null ? '—' : fmt(factor, 6)) + ' ' + to,
+        fmt(value, 4) + ' ' + from + ' × ' + (factor == null ? '—' : fmt(factor, 6)) + ' = ' + fmt(out, 4) + ' ' + to];
+      if (TK_UNIT_FAMILY[from] === 'temp') {
+        lines = ['Temperature conversions go through °C: °F → °C is (°F − 32) × 5/9, K → °C is K − 273.15, and back again.',
+          fmt(value, 2) + ' ' + from + ' = ' + fmt(out, 2) + ' ' + to + '.'];
+        if (to === 'K' && out < 0) lines.push('Warning: a negative Kelvin value is impossible — check the input.');
+      }
+      return tkOk(fmt(value, 4) + ' ' + from + ' = ' + fmt(out, 4) + ' ' + to, lines, { value: out, factor: factor });
+    },
+    ph: function (v) {
+      var mode = v.mode || 'h-to-ph';
+      if (mode === 'h-to-ph') {
+        if (!(v.val > 0)) return tkErr('[H+] must be greater than 0 mol/L.');
+        var ph = -Math.log10(v.val);
+        return tkOk('pH = ' + fmt(ph, 2), ['pH = −log₁₀[H+] = −log₁₀(' + v.val + ') = ' + fmt(ph, 2), 'Assumes water at 25 °C. pH below 0 or above 14 is possible for very concentrated strong acids/bases — the 0–14 scale is a rule of thumb, not a limit.']);
+      }
+      if (mode === 'ph-to-h') {
+        if (!isFinite(v.val) || v.val < -1 || v.val > 15) return tkErr('Enter a pH between −1 and 15.');
+        var h = Math.pow(10, -v.val);
+        return tkOk('[H+] = ' + h.toExponential(2) + ' mol/L', ['[H+] = 10^(−pH) = 10^(−' + v.val + ') = ' + h.toExponential(2) + ' mol/L', 'Each pH unit is a 10× change in [H+]. Assumes water at 25 °C.']);
+      }
+      if (mode === 'oh-to-poh') {
+        if (!(v.val > 0)) return tkErr('[OH−] must be greater than 0 mol/L.');
+        var poh = -Math.log10(v.val);
+        var ph2 = 14 - poh;
+        return tkOk('pOH = ' + fmt(poh, 2) + ' · pH = ' + fmt(ph2, 2), ['pOH = −log₁₀[OH−] = −log₁₀(' + v.val + ') = ' + fmt(poh, 2), 'pH + pOH = 14 (at 25 °C, Kw = 1.0 × 10⁻¹⁴), so pH = 14 − ' + fmt(poh, 2) + ' = ' + fmt(ph2, 2) + '.', 'Assumes water at 25 °C.']);
+      }
+      // Weak-acid approximation: [H+] ≈ √(Ka × C).
+      if (!(v.val > 0)) return tkErr('Enter the acid concentration C (mol/L), greater than 0.');
+      if (!(v.ka > 0)) return tkErr('Enter Ka (mol/L), greater than 0 — e.g. acetic acid Ka = 1.8 × 10⁻⁵.');
+      var h3 = Math.sqrt(v.ka * v.val);
+      var ph3 = -Math.log10(h3);
+      var diss = h3 / v.val;
+      var lines = ['[H+] ≈ √(Ka × C) = √(' + v.ka + ' × ' + v.val + ') = ' + h3.toExponential(2) + ' mol/L',
+        'pH = −log₁₀[H+] = ' + fmt(ph3, 2),
+        'Dissociated fraction ≈ [H+] ÷ C = ' + fmt(diss * 100, 2) + '%.'];
+      if (diss > 0.05) lines.push('Warning: more than 5% dissociated, so the √(Ka·C) approximation is weak here — solve the exact quadratic (x² + Ka·x − Ka·C = 0) for a better value.');
+      lines.push('Assumptions: weak acid HA ⇌ H+ + A−, [H+] ≈ [A−], dissociation small so [HA] ≈ C, water autoionisation negligible (Ka·C >> Kw), 25 °C. For strong acids, or Ka·C near Kw, use the exact treatment instead.');
+      return tkOk('Weak-acid pH ≈ ' + fmt(ph3, 2) + ' ([H+] ≈ ' + h3.toExponential(2) + ' mol/L)', lines, { value: ph3 });
+    },
+    beerSolve: function (v) {
+      var solve = v.solve || 'c';
+      function need(name, val, min, minMsg) {
+        if (!isFinite(val) || val < min) return name + minMsg;
+        return null;
+      }
+      var bad;
+      if (solve === 'c') {
+        bad = need('Absorbance', v.abs, 0, ' must be 0 or more.') || need('ε', v.eps, 0, ' must be greater than 0.') || need('Path length', v.path, 0, ' must be greater than 0.');
+        if (bad) return tkErr(bad);
+        if (v.eps === 0 || v.path === 0) return tkErr('ε and path length must be greater than 0.');
+        var c = tkBeerC(v.abs, v.eps, v.path);
+        if (c == null || !isFinite(c)) return tkErr('Could not calculate a concentration from those values.');
+        return tkOk('Concentration ≈ ' + fmt(c * 1e6, 2) + ' µM (' + c.toExponential(2) + ' M)',
+          ['Beer–Lambert law: A = ε × c × l, so c = A ÷ (ε × l)',
+            'c = ' + v.abs + ' ÷ (' + v.eps + ' × ' + v.path + ') = ' + c.toExponential(3) + ' M = ' + fmt(c * 1e6, 2) + ' µM',
+            'Use the ε for your exact molecule and wavelength — the wrong ε gives a wrong answer. Absorbance is only linear at A ≈ 0.1–1.0; dilute and re-read above that.'],
+          { value: c });
+      }
+      if (solve === 'A') {
+        bad = need('ε', v.eps, 0, ' must be greater than 0.') || need('Path length', v.path, 0, ' must be greater than 0.') || need('Concentration', v.c, 0, ' must be 0 or more.');
+        if (bad) return tkErr(bad);
+        if (v.eps === 0 || v.path === 0) return tkErr('ε and path length must be greater than 0.');
+        var A = v.eps * v.c * v.path;
+        return tkOk('Absorbance ≈ ' + fmt(A, 3), ['A = ε × c × l = ' + v.eps + ' × ' + v.c + ' × ' + v.path + ' = ' + fmt(A, 3),
+          'Assumes the Beer–Lambert law holds (dilute solution, no scatter). Above A ≈ 1.0 the reading stops being linear.'], { value: A });
+      }
+      if (solve === 'eps') {
+        bad = need('Absorbance', v.abs, 0, ' must be 0 or more.') || need('Concentration', v.c, 0, ' must be greater than 0.') || need('Path length', v.path, 0, ' must be greater than 0.');
+        if (bad) return tkErr(bad);
+        if (v.c === 0 || v.path === 0) return tkErr('Concentration and path length must be greater than 0.');
+        var eps = v.abs / (v.c * v.path);
+        return tkOk('ε ≈ ' + fmt(eps, 0) + ' M⁻¹cm⁻¹', ['ε = A ÷ (c × l) = ' + v.abs + ' ÷ (' + v.c + ' × ' + v.path + ') = ' + fmt(eps, 0) + ' M⁻¹cm⁻¹',
+          'ε depends on the molecule and the wavelength — quote both with the value.'], { value: eps });
+      }
+      // solve === 'l'
+      bad = need('Absorbance', v.abs, 0, ' must be 0 or more.') || need('ε', v.eps, 0, ' must be greater than 0.') || need('Concentration', v.c, 0, ' must be greater than 0.');
+      if (bad) return tkErr(bad);
+      if (v.eps === 0 || v.c === 0) return tkErr('ε and concentration must be greater than 0.');
+      var l = v.abs / (v.eps * v.c);
+      return tkOk('Path length ≈ ' + fmt(l, 3) + ' cm', ['l = A ÷ (ε × c) = ' + v.abs + ' ÷ (' + v.eps + ' × ' + v.c + ') = ' + fmt(l, 3) + ' cm',
+        'Standard cuvettes are 1 cm. A shorter path length is how concentrated samples are read without diluting.'], { value: l });
+    },
+    rcfConvert: function (v) {
+      var dir = v.dir || 'rpm-to-rcf';
+      if (!(v.r > 0)) return tkErr('Rotor radius must be greater than 0 cm.');
+      if (dir === 'rpm-to-rcf') {
+        if (!(v.rpm >= 0)) return tkErr('Rotor speed must be 0 or more rpm.');
+        var rcf = 1.118e-5 * v.r * v.rpm * v.rpm;
+        return tkOk('RCF ≈ ' + Math.round(rcf).toLocaleString() + ' × g',
+          ['RCF = 1.118 × 10⁻⁵ × r × rpm²', '= 1.118 × 10⁻⁵ × ' + v.r + ' × ' + v.rpm + '² = ' + fmt(rcf, 0) + ' × g',
+            'Always report spins as × g, not rpm — rpm means different forces on different rotors.'], { value: rcf });
+      }
+      if (!(v.rcf > 0)) return tkErr('RCF must be greater than 0 × g.');
+      var rpm = Math.sqrt(v.rcf / (1.118e-5 * v.r));
+      return tkOk('Rotor speed ≈ ' + Math.round(rpm).toLocaleString() + ' rpm',
+        ['rpm = √(RCF ÷ (1.118 × 10⁻⁵ × r))', '= √(' + v.rcf + ' ÷ (1.118 × 10⁻⁵ × ' + v.r + ')) = ' + fmt(rpm, 0) + ' rpm',
+          'Check the rotor manual — never exceed its rated maximum speed.'], { value: rpm });
+    },
+    enzymeMM: function (v) {
+      if (!(v.vmax > 0)) return tkErr('Vmax must be greater than 0.');
+      if (!(v.km > 0)) return tkErr('Km must be greater than 0.');
+      if (!(v.s >= 0)) return tkErr('[S] must be 0 or more.');
+      var rate = v.vmax * v.s / (v.km + v.s);
+      var pct = v.vmax ? (rate / v.vmax) * 100 : 0;
+      var region = Math.abs(v.s - v.km) < 1e-9 ? 'At [S] = Km, v = Vmax/2 exactly.'
+        : v.s < v.km ? 'Below Km — the rate is roughly proportional to [S] (first-order region).'
+        : 'Above Km — the enzyme is approaching saturation (zero-order region).';
+      return tkOk('v ≈ ' + fmt(rate, 2) + ' µM/min (' + fmt(pct, 0) + '% of Vmax)',
+        ['Michaelis–Menten: v = Vmax × [S] ÷ (Km + [S])',
+          'v = ' + v.vmax + ' × ' + v.s + ' ÷ (' + v.km + ' + ' + v.s + ') = ' + fmt(rate, 2) + ' µM/min', region,
+          'Assumes steady state, a single substrate, no inhibition, and [S] >> [enzyme]. Km and [S] must use the same concentration units — here both are mM.'],
+        { value: rate });
+    },
+    enzymeLB: function (pairsText) {
+      var parsed = parsePairs(pairsText);
+      if (parsed.error) return tkErr(parsed.error);
+      var usable = parsed.rows.filter(function (r) { return r.x > 0 && r.y > 0; });
+      if (usable.length < 2) return tkErr('Need at least two points with [S] > 0 and rate > 0 — Lineweaver–Burk uses 1/[S] and 1/v, so zero or negative values cannot be plotted.');
+      if (usable.length < parsed.rows.length) return tkErr('Need at least two points with [S] > 0 and rate > 0 — ' + (parsed.rows.length - usable.length) + ' of your points were zero or negative and cannot be used in a Lineweaver–Burk plot.');
+      var fit = tkLineweaverBurk(usable);
+      if (!fit) return tkErr('The Lineweaver–Burk fit gives a non-physical result (Vmax at or below zero). Check the rate values — rates must be positive — and whether the lowest-substrate points are reliable.');
+      return tkOk('Vmax ≈ ' + fmt(fit.vmax, 1) + ' µM/min · Km ≈ ' + fmt(fit.km, 2) + ' mM (R² = ' + fmt(fit.r2, 3) + ', n = ' + fit.n + ')',
+        ['Lineweaver–Burk: 1/v = (Km/Vmax) × (1/[S]) + 1/Vmax',
+          'Fit of 1/v against 1/[S]: slope = ' + fmt(fit.slope, 3) + ', intercept = ' + fmt(fit.intercept, 4) + ' (R² = ' + fmt(fit.r2, 3) + ')',
+          'Vmax = 1 ÷ intercept = 1 ÷ ' + fmt(fit.intercept, 4) + ' = ' + fmt(fit.vmax, 1) + ' µM/min',
+          'Km = slope × Vmax = ' + fmt(fit.slope, 3) + ' × ' + fmt(fit.vmax, 1) + ' = ' + fmt(fit.km, 2) + ' mM',
+          'Estimates from a linearised fit — Lineweaver–Burk weights the lowest-[S] points most heavily, so check the raw Michaelis–Menten plot too. Same fit as the Results Analyzer “Enzyme kinetics” analysis.'],
+        { value: fit });
+    },
+    gcContent: function (seqRaw) {
+      var seq = cleanSequence(seqRaw);
+      if (!seq.length) return tkErr('Enter a DNA sequence (A, T, G, C).');
+      var bad = invalidBases(seq, 'ATGC');
+      if (bad.length) return tkErr('“' + bad.join(', ') + '” is not a DNA base — use A, T, G, C only. (For RNA, use the Sequence Statistics calculator.)');
+      var counts = { A: 0, T: 0, G: 0, C: 0 };
+      seq.split('').forEach(function (b) { counts[b]++; });
+      var gc = counts.G + counts.C;
+      var gcPct = (gc / seq.length) * 100;
+      var tm, tmFormula;
+      if (seq.length < 14) {
+        tm = 2 * (counts.A + counts.T) + 4 * gc;
+        tmFormula = 'Short sequence (< 14 bases) — Wallace rule: Tm = 2(A+T) + 4(G+C) = 2(' + (counts.A + counts.T) + ') + 4(' + gc + ') = ' + tm + ' °C.';
+      } else {
+        tm = 64.9 + 41 * (gc - 16.4) / seq.length;
+        tmFormula = 'Longer sequence (≥ 14 bases) — Tm = 64.9 + 41 × (GC − 16.4) ÷ length = 64.9 + 41 × (' + gc + ' − 16.4) ÷ ' + seq.length + ' = ' + fmt(tm, 1) + ' °C. A rough estimate — salt and mismatches shift the real Tm.';
+      }
+      return tkOk('%GC = ' + fmt(gcPct, 1) + '% (' + gc + '/' + seq.length + ' bases) · Tm ≈ ' + fmt(tm, 1) + ' °C',
+        ['Length: ' + seq.length + ' bases. A=' + counts.A + ', T=' + counts.T + ', G=' + counts.G + ', C=' + counts.C,
+          '%GC = (G + C) ÷ length × 100 = (' + counts.G + ' + ' + counts.C + ') ÷ ' + seq.length + ' × 100 = ' + fmt(gcPct, 1) + '%',
+          tmFormula], { value: gcPct, tm: tm });
+    },
+    reverseComplement: function (seqRaw) {
+      var seq = cleanSequence(seqRaw);
+      if (!seq.length) return tkErr('Enter a DNA sequence (A, T, G, C).');
+      var bad = invalidBases(seq, 'ATGC');
+      if (bad.length) return tkErr('“' + bad.join(', ') + '” is not a DNA base — use A, T, G, C only. (For RNA, use the Sequence Statistics calculator.)');
+      var comp = { A: 'T', T: 'A', G: 'C', C: 'G' };
+      var rc = seq.split('').reverse().map(function (b) { return comp[b]; }).join('');
+      return tkOk('Reverse complement: ' + rc,
+        ['Reverse the sequence, then complement each base (A↔T, G↔C).',
+          'Original:          ' + seq,
+          'Reverse complement: ' + rc,
+          'If the two are identical, the sequence is a palindrome (e.g. a restriction site).'], { value: rc });
+    },
+    seqStats: function (seqRaw, kind) {
+      kind = kind === 'RNA' ? 'RNA' : 'DNA';
+      var allowed = kind === 'RNA' ? 'AUGC' : 'ATGC';
+      var seq = cleanSequence(seqRaw);
+      if (!seq.length) return tkErr('Enter a ' + kind + ' sequence (' + allowed.split('').join(', ') + ').');
+      var bad = invalidBases(seq, allowed);
+      if (bad.length) return tkErr('“' + bad.join(', ') + '” is not a ' + kind + ' base — use ' + allowed.split('').join(', ') + ' only.');
+      var counts = {};
+      allowed.split('').forEach(function (b) { counts[b] = 0; });
+      seq.split('').forEach(function (b) { counts[b]++; });
+      var gc = counts.G + counts.C;
+      var gcPct = (gc / seq.length) * 100;
+      var mw = 0;
+      seq.split('').forEach(function (b) { mw += TK_BASE_MASS[kind][b]; });
+      var countLine = allowed.split('').map(function (b) { return b + '=' + counts[b]; }).join(', ');
+      return tkOk(kind + ': ' + seq.length + ' nt · %GC ' + fmt(gcPct, 1) + '% · MW ≈ ' + fmt(mw, 0) + ' Da',
+        ['Length: ' + seq.length + ' nucleotides. ' + countLine + '.',
+          '%GC = (G + C) ÷ length × 100 = ' + fmt(gcPct, 1) + '%.',
+          'Molecular weight ≈ ' + fmt(mw, 0) + ' Da (sum of average residue masses: ' + kind + ' ' + allowed.split('').map(function (b) { return b + ' ' + TK_BASE_MASS[kind][b]; }).join(', ') + ' Da).',
+          'Assumptions: single strand with 5′-OH and 3′-OH ends; average residue masses; no modifications, salts or terminal phosphates. Double-stranded DNA is roughly twice the single-strand value (two strands).'],
+        { value: mw });
+    },
+    descStats: function (text) {
+      var parsed = parseNumberList(text);
+      if (parsed.error) return tkErr(parsed.error);
+      var d = tkDescribe(parsed.values);
+      if (!d) return tkErr('Enter at least one number.');
+      var lines = ['n = ' + d.n + ', values: ' + parsed.values.join(', '),
+        'Mean = sum ÷ n = ' + fmt(d.mean, 3),
+        'Median (middle value' + (d.n % 2 ? '' : ', average of the two middle values') + ') = ' + fmt(d.median, 3),
+        'Minimum = ' + fmt(d.min, 3) + ' · Maximum = ' + fmt(d.max, 3)];
+      if (d.sd == null) lines.push('SD and SEM need at least 2 values — with n = 1 there is no spread to measure, so no value is shown rather than 0.');
+      else {
+        lines.push('SD (sample, ÷ (n−1)) = ' + fmt(d.sd, 3));
+        lines.push('SEM = SD ÷ √n = ' + fmt(d.sd, 3) + ' ÷ √' + d.n + ' = ' + fmt(d.sem, 3));
+      }
+      lines.push('Same statistics as the Results Analyzer (mean, SD, SEM, n) — use it for replicates grouped by condition, and for a full analysis with charts.');
+      var result = 'Mean = ' + fmt(d.mean, 3) + ' · Median = ' + fmt(d.median, 3) + ' · n = ' + d.n +
+        (d.sd == null ? ' · SD/SEM need n ≥ 2' : ' · SD = ' + fmt(d.sd, 3) + ' · SEM = ' + fmt(d.sem, 3));
+      return tkOk(result, lines, { value: d });
+    },
+    linReg: function (pairsText, xPred) {
+      var parsed = parsePairs(pairsText);
+      if (parsed.error) return tkErr(parsed.error);
+      var xs = parsed.rows.map(function (r) { return r.x; });
+      var ys = parsed.rows.map(function (r) { return r.y; });
+      var fit = tkRegression(xs, ys);
+      if (!fit) return tkErr('No fit is possible — need at least two points with different x values. A single x (or a single point) has no slope to fit.');
+      var lines = ['Least-squares fit of y against x (n = ' + fit.n + '): y = ' + fmt(fit.slope, 3) + 'x + ' + fmt(fit.intercept, 3),
+        'R² = ' + fmt(fit.r2, 3) + (fit.r2 >= 0.9 ? ' — a straight line describes these points well.' : fit.r2 >= 0.7 ? ' — a moderate fit; check for outliers or a non-linear relationship.' : ' — a weak fit; a straight line does not describe these points well.'),
+        'Same regression as the Results Analyzer — use it for a chart, standard curves and grouped replicates.'];
+      var result = 'y = ' + fmt(fit.slope, 3) + 'x + ' + fmt(fit.intercept, 3) + ' · R² = ' + fmt(fit.r2, 3) + ' (n = ' + fit.n + ')';
+      if (isFinite(xPred)) {
+        var yp = fit.intercept + fit.slope * xPred;
+        result += ' · at x = ' + xPred + ', y ≈ ' + fmt(yp, 3);
+        lines.push('Prediction: y = ' + fmt(fit.slope, 3) + ' × ' + xPred + ' + ' + fmt(fit.intercept, 3) + ' = ' + fmt(yp, 3) + '. Only trust predictions inside the x range of your data (' + Math.min.apply(null, xs) + ' to ' + Math.max.apply(null, xs) + ') — outside it is extrapolation.');
+      }
+      return tkOk(result, lines, { value: fit });
+    },
+    graph: function (pairsText, xLabel, yLabel) {
+      var parsed = parsePairs(pairsText);
+      if (parsed.error) return tkErr(parsed.error);
+      if (parsed.rows.length < 2) return tkErr('Need at least two points to draw a chart.');
+      var xs = parsed.rows.map(function (r) { return r.x; });
+      var ys = parsed.rows.map(function (r) { return r.y; });
+      var fit = tkRegression(xs, ys);
+      var svg = tkChart(parsed.rows, xLabel || 'x', yLabel || 'y', fit);
+      if (!svg) return tkErr('Could not draw the chart from those points.');
+      var lines = ['Plotted ' + parsed.rows.length + ' points: ' + (xLabel || 'x') + ' against ' + (yLabel || 'y') + '.'];
+      if (fit) lines.push('Fit line: y = ' + fmt(fit.slope, 3) + 'x + ' + fmt(fit.intercept, 3) + ' (R² = ' + fmt(fit.r2, 3) + ').');
+      else lines.push('No fit line — the x values do not vary, so no slope can be fitted.');
+      lines.push('A quick chart only — for error bars, standard-curve unknowns, grouped replicates and a saved analysis, use the Results Analyzer.');
+      return tkOk('Chart drawn (' + parsed.rows.length + ' points' + (fit ? ', R² = ' + fmt(fit.r2, 3) : '') + ')', lines,
+        { html: svg, raKind: 'scatter', saveText: 'Graph — ' + today() + '\n\n' + (xLabel || 'x') + ' against ' + (yLabel || 'y') + ' (' + parsed.rows.length + ' points)\n' + parsed.rows.map(function (r) { return '  ' + r.x + ', ' + r.y; }).join('\n') + '\n\n' + (fit ? 'Fit: y = ' + fmt(fit.slope, 3) + 'x + ' + fmt(fit.intercept, 3) + ' (R² = ' + fmt(fit.r2, 3) + ')' : 'No fit line.') + '\n\nQuick chart from the Labora Scientific Toolkit. For a full analysis, use the Results Analyzer.' });
+    },
+    uncertainty: function (v) {
+      if (!(v.A > 0)) return tkErr('Absorbance must be greater than 0 (relative uncertainty needs a non-zero value).');
+      if (!(v.eps > 0)) return tkErr('ε must be greater than 0.');
+      if (!(v.l > 0)) return tkErr('Path length must be greater than 0.');
+      if (!(v.dA >= 0) || !(v.deps >= 0) || !(v.dl >= 0)) return tkErr('Uncertainties must be 0 or more.');
+      var c = v.A / (v.eps * v.l);
+      var rA = v.dA / v.A, rE = v.deps / v.eps, rL = v.dl / v.l;
+      var rel = Math.sqrt(rA * rA + rE * rE + rL * rL);
+      var dc = c * rel;
+      return tkOk('c = ' + fmt(c * 1e6, 2) + ' ± ' + fmt(dc * 1e6, 2) + ' µM (' + c.toExponential(2) + ' ± ' + dc.toExponential(2) + ' M)',
+        ['Beer–Lambert: c = A ÷ (ε × l) = ' + v.A + ' ÷ (' + v.eps + ' × ' + v.l + ') = ' + c.toExponential(3) + ' M.',
+          'Relative uncertainties add in quadrature for a multiply/divide calculation:',
+          '(σc/c)² = (σA/A)² + (σε/ε)² + (σl/l)²',
+          '= (' + fmt(rA, 4) + ')² + (' + fmt(rE, 4) + ')² + (' + fmt(rL, 4) + ')² = ' + fmt(rel * rel, 6),
+          'σc/c = ' + fmt(rel, 4) + ' (' + fmt(rel * 100, 1) + '%), so σc = ' + c.toExponential(3) + ' × ' + fmt(rel, 4) + ' = ' + dc.toExponential(2) + ' M.',
+          'Assumptions: independent random errors, each small compared with its value (linear propagation). Systematic errors (wrong ε, unblanked instrument) are not included — they shift the answer, they do not widen this ±.'],
+        { value: c, sigma: dc });
+    },
+    magnification: function (v) {
+      var obj = parseFloat(v.objective);
+      var eye = v.eyepiece;
+      var fn = v.fieldNumber;
+      if (!(obj > 0)) return tkErr('Pick an objective lens.');
+      if (!(eye > 0)) return tkErr('Eyepiece magnification must be greater than 0 (usually 10×).');
+      if (!(fn > 0)) return tkErr('Field number must be greater than 0 mm (usually 18 mm).');
+      var inst = INST();
+      // The microscope model fixes a 10× eyepiece (total = objective × 10)
+      // and an 18 mm field number (FOV = 18000 ÷ total, in µm). Scale both
+      // to the entered eyepiece and field number; same formulas otherwise.
+      var total = obj * eye;
+      var fovUm = inst && typeof inst.fieldOfViewUm === 'function'
+        ? inst.fieldOfViewUm(total) * (fn / 18)
+        : (fn * 1000) / total;
+      var fovMm = fovUm / 1000;
+      var lines = ['Total magnification = objective × eyepiece = ' + obj + '× × ' + eye + '× = ' + fmt(total, 0) + '×',
+        'Field of view = field number ÷ total magnification = ' + fn + ' mm ÷ ' + fmt(total, 0) + ' = ' + fmt(fovMm, 3) + ' mm = ' + fmt(fovUm, 0) + ' µm across.',
+        'Practical resolution limit ≈ 0.2 µm for visible light (Abbe limit) — bacteria (~1 µm) ' + (obj >= 40 ? 'are visible at this magnification.' : 'are hard to see at this magnification — use the 40× or 100× objective.'),
+        'Same model as the Microscope instrument (10× eyepiece, 18 mm field number by default). Magnification makes things look bigger; resolution is what lets you see them as separate.'];
+      return tkOk('Total magnification ' + fmt(total, 0) + '× · Field of view ≈ ' + fmt(fovUm, 0) + ' µm', lines, { value: total, fovUm: fovUm });
+    }
+  };
+
+  /* ============================================================
    * 3. TOOLKIT — deterministic calculators with working shown
    * ============================================================ */
   var TOOLKIT = [
@@ -802,35 +1447,25 @@
       }
     },
     {
-      id: 'rcf', title: 'RCF (relative centrifugal force)', hint: 'RCF = 1.118 × 10⁻⁵ × r × rpm²',
+      id: 'rcf', title: 'RCF / rotor speed (centrifugal force)', hint: 'RCF = 1.118 × 10⁻⁵ × r × rpm² — either direction',
       inputs: [
-        { id: 'rpm', label: 'Rotor speed (rpm)', value: '12000' },
+        { id: 'dir', label: 'Convert', options: [{ v: 'rpm-to-rcf', t: 'rpm → RCF (× g)' }, { v: 'rcf-to-rpm', t: 'RCF (× g) → rpm' }], value: 'rpm-to-rcf' },
+        { id: 'rpm', label: 'Rotor speed (rpm)', value: '12000', optional: true },
+        { id: 'rcf', label: 'Relative centrifugal force (× g)', value: '15000', optional: true },
         { id: 'r', label: 'Rotor radius (cm)', value: '8.5' }
       ],
-      calc: function (v) {
-        if (v.rpm < 0 || v.r <= 0) return err('Speed and radius must be positive.');
-        var rcf = 1.118e-5 * v.r * v.rpm * v.rpm;
-        return { result: 'RCF ≈ ' + Math.round(rcf).toLocaleString() + ' × g',
-          working: ['RCF = 1.118 × 10⁻⁵ × r × rpm²',
-            '= 1.118 × 10⁻⁵ × ' + v.r + ' × ' + v.rpm + '² = ' + fmt(rcf, 0) + ' × g',
-            'Always report spins as × g, not rpm — rpm means different forces on different rotors.'] };
-      }
+      calc: function (v) { return TK.rcfConvert(v); }
     },
     {
-      id: 'beer', title: 'Beer–Lambert concentration', hint: 'c = A ÷ (ε × l)',
+      id: 'beer', title: 'Beer–Lambert — solve for any variable', hint: 'A = ε × c × l — pick what to solve for',
       inputs: [
-        { id: 'abs', label: 'Absorbance (A)', value: '0.62' },
-        { id: 'eps', label: 'Molar extinction coefficient ε (M⁻¹cm⁻¹)', value: '55000' },
-        { id: 'path', label: 'Path length l (cm)', value: '1' }
+        { id: 'solve', label: 'Solve for', options: [{ v: 'c', t: 'Concentration c' }, { v: 'A', t: 'Absorbance A' }, { v: 'eps', t: 'Extinction coefficient ε' }, { v: 'l', t: 'Path length l' }], value: 'c' },
+        { id: 'abs', label: 'Absorbance (A)', value: '0.62', optional: true },
+        { id: 'eps', label: 'Molar extinction coefficient ε (M⁻¹cm⁻¹)', value: '55000', optional: true },
+        { id: 'path', label: 'Path length l (cm)', value: '1', optional: true },
+        { id: 'c', label: 'Concentration c (M)', value: '0.00001', optional: true }
       ],
-      calc: function (v) {
-        if (v.abs < 0 || v.eps <= 0 || v.path <= 0) return err('Absorbance, ε and path length must be positive.');
-        var c = v.abs / (v.eps * v.path);
-        return { result: 'Concentration ≈ ' + fmt(c * 1e6, 2) + ' µM (' + c.toExponential(2) + ' M)',
-          working: ['c = A ÷ (ε × l) = ' + v.abs + ' ÷ (' + v.eps + ' × ' + v.path + ')',
-            '= ' + c.toExponential(3) + ' M = ' + fmt(c * 1e6, 2) + ' µM',
-            'Use the ε for your exact molecule and wavelength — the wrong ε gives a wrong answer.'] };
-      }
+      calc: function (v) { return TK.beerSolve({ solve: v.solve, abs: v.abs, eps: v.eps, path: v.path, c: v.c }); }
     },
     {
       id: 'stoich', title: 'Stoichiometry — moles & limiting reagent', hint: 'n = mass ÷ molar mass; the limiting reagent sets the yield',
@@ -877,28 +1512,256 @@
         return { result: 'Percent yield ≈ ' + fmt(pct, 1) + '%',
           working: ['% yield = actual ÷ theoretical × 100 = ' + v.actual + ' ÷ ' + v.theoretical + ' × 100 = ' + fmt(pct, 1) + '%', note] };
       }
+    },
+    {
+      id: 'molweight', title: 'Molecular weight from a formula', hint: 'Sum of atomic weights × counts — e.g. H2SO4',
+      inputs: [
+        { id: 'formula', label: 'Chemical formula (e.g. H2SO4, C6H12O6, Ca(OH)2)', value: 'H2SO4', text: true }
+      ],
+      calc: function (v) { return TK.molWeight(v.formula); }
+    },
+    {
+      id: 'percentsol', title: 'Percentage solutions (% w/v, % v/v, % w/w)', hint: 'Find the % — or how much solute to weigh out',
+      inputs: [
+        { id: 'kind', label: 'Type', options: [{ v: 'w/v', t: '% w/v — g solute per 100 mL solution' }, { v: 'v/v', t: '% v/v — mL solute per 100 mL solution' }, { v: 'w/w', t: '% w/w — g solute per 100 g solution' }], value: 'w/v' },
+        { id: 'task', label: 'What to work out', options: [{ v: 'percent', t: 'Percentage from amounts' }, { v: 'makeup', t: 'Solute needed to make up a solution' }], value: 'percent' },
+        { id: 'solute', label: 'Solute amount (g, or mL for % v/v)', value: '5', optional: true },
+        { id: 'total', label: 'Total amount (mL of solution, or g for % w/w)', value: '100', optional: true },
+        { id: 'pct', label: 'Target percentage (%) — for “solute needed”', value: '0.9', optional: true },
+        { id: 'target', label: 'Total to make (mL, or g for % w/w) — for “solute needed”', value: '500', optional: true }
+      ],
+      calc: function (v) { return TK.percentSolution(v); }
+    },
+    {
+      id: 'unitconv', title: 'Scientific unit conversions', hint: 'Length, mass, volume, concentration, temperature',
+      inputs: [
+        { id: 'value', label: 'Value', value: '2.5' },
+        { id: 'from', label: 'From', options: ['m', 'cm', 'mm', 'µm', 'nm', 'g', 'mg', 'µg', 'ng', 'L', 'mL', 'µL', 'M', 'mM', 'µM', 'nM', 'g/L', 'mg/mL', 'µg/mL', 'ng/µL', 'mg/L', '°C', 'K', '°F'], value: 'm' },
+        { id: 'to', label: 'To', options: ['m', 'cm', 'mm', 'µm', 'nm', 'g', 'mg', 'µg', 'ng', 'L', 'mL', 'µL', 'M', 'mM', 'µM', 'nM', 'g/L', 'mg/mL', 'µg/mL', 'ng/µL', 'mg/L', '°C', 'K', '°F'], value: 'cm' }
+      ],
+      calc: function (v) { return TK.unitConvert(v.value, v.from, v.to); }
+    },
+    {
+      id: 'ph', title: 'pH models', hint: 'pH from [H+], [H+] from pH, pOH, weak-acid approximation',
+      inputs: [
+        { id: 'mode', label: 'What to work out', options: [{ v: 'h-to-ph', t: 'pH from [H+]' }, { v: 'ph-to-h', t: '[H+] from pH' }, { v: 'oh-to-poh', t: 'pOH (and pH) from [OH−]' }, { v: 'weak-acid', t: 'Weak-acid pH from Ka and concentration' }], value: 'h-to-ph' },
+        { id: 'val', label: 'Value — [H+] or [OH−] (mol/L), or pH, or acid concentration C (mol/L)', value: '0.0000001' },
+        { id: 'ka', label: 'Ka (mol/L) — weak-acid mode only, e.g. acetic acid 0.000018', value: '0.000018', optional: true }
+      ],
+      calc: function (v) { return TK.ph(v); }
+    },
+    {
+      id: 'enzyme-mm', title: 'Enzyme kinetics — Michaelis–Menten', hint: 'v = Vmax × [S] ÷ (Km + [S])',
+      inputs: [
+        { id: 'vmax', label: 'Vmax (µM/min)', value: '50' },
+        { id: 'km', label: 'Km (mM)', value: '2' },
+        { id: 's', label: 'Substrate concentration [S] (mM)', value: '2' }
+      ],
+      calc: function (v) { return TK.enzymeMM(v); }
+    },
+    {
+      id: 'enzyme-lb', title: 'Enzyme kinetics — Lineweaver–Burk fit', hint: 'Estimate Vmax and Km from measured rates',
+      inputs: [
+        { id: 'pairs', label: '[S] (mM), rate (µM/min) — one pair per line', value: '1, 33.3\n2, 50\n4, 66.7', textarea: true }
+      ],
+      calc: function (v) { return TK.enzymeLB(v.pairs); }
+    },
+    {
+      id: 'stdcurve', title: 'Standard curves — in the Results Analyzer', hint: 'Fit a line to standards and read unknowns off it',
+      linkCard: true,
+      raKind: 'standard-curve',
+      body: 'Standard curves already have a full home in the Results Analyzer: paste or upload your standards, get the least-squares fit (slope, intercept, R²), read unknown concentrations off the line, and see any unknown outside the standards range flagged as extrapolation — with a chart, error bars and a printable summary. There is no separate copy here, so the two can never disagree.',
+      calc: null
+    },
+    {
+      id: 'gc', title: 'GC content of a DNA sequence', hint: '%GC, length and a Tm estimate',
+      inputs: [
+        { id: 'seq', label: 'DNA sequence (A/T/G/C)', value: 'ATGCGTACGTTAGCCTGA', textarea: true }
+      ],
+      calc: function (v) { return TK.gcContent(v.seq); }
+    },
+    {
+      id: 'revcomp', title: 'Reverse complement (DNA)', hint: 'Reverse the sequence, complement each base',
+      inputs: [
+        { id: 'seq', label: 'DNA sequence (A/T/G/C)', value: 'AAGCTT', textarea: true }
+      ],
+      calc: function (v) { return TK.reverseComplement(v.seq); }
+    },
+    {
+      id: 'seqstats', title: 'DNA / RNA sequence statistics', hint: 'Length, base counts, %GC, molecular weight estimate',
+      inputs: [
+        { id: 'kind', label: 'Sequence type', options: [{ v: 'DNA', t: 'DNA (A/T/G/C)' }, { v: 'RNA', t: 'RNA (A/U/G/C)' }], value: 'DNA' },
+        { id: 'seq', label: 'Sequence', value: 'ATGCGTACGTTAGCCTGA', textarea: true }
+      ],
+      calc: function (v) { return TK.seqStats(v.seq, v.kind); }
+    },
+    {
+      id: 'descstats', title: 'Descriptive statistics', hint: 'Mean, median, SD, SEM, n — same maths as the Results Analyzer',
+      inputs: [
+        { id: 'values', label: 'Values — separated by commas, spaces or new lines', value: '12.1, 11.8, 12.4, 11.9, 12.2', textarea: true }
+      ],
+      calc: function (v) { return TK.descStats(v.values); }
+    },
+    {
+      id: 'linreg', title: 'Linear regression', hint: 'Slope, intercept, R² — same maths as the Results Analyzer',
+      inputs: [
+        { id: 'pairs', label: 'x, y — one pair per line', value: '0, 1\n1, 3\n2, 5\n3, 7', textarea: true },
+        { id: 'xpred', label: 'Predict y at x = … (optional, leave blank to skip)', value: '', optional: true }
+      ],
+      calc: function (v) { return TK.linReg(v.pairs, v.xpred); }
+    },
+    {
+      id: 'graph', title: 'Quick graph (x/y chart)', hint: 'A small chart from your data — full analysis lives in the Results Analyzer',
+      inputs: [
+        { id: 'pairs', label: 'x, y — one pair per line', value: '0, 1\n1, 3\n2, 5\n3, 7', textarea: true },
+        { id: 'xlabel', label: 'x-axis label', value: 'Concentration (µM)', text: true },
+        { id: 'ylabel', label: 'y-axis label', value: 'Absorbance (AU)', text: true }
+      ],
+      calc: function (v) { return TK.graph(v.pairs, v.xlabel, v.ylabel); }
+    },
+    {
+      id: 'uncertainty', title: 'Measurement uncertainty (error propagation)', hint: 'Concentration from absorbance, with its ±',
+      inputs: [
+        { id: 'A', label: 'Absorbance A', value: '0.5' },
+        { id: 'dA', label: 'Uncertainty in A (±)', value: '0.01' },
+        { id: 'eps', label: 'ε (M⁻¹cm⁻¹)', value: '50000' },
+        { id: 'deps', label: 'Uncertainty in ε (±)', value: '1000' },
+        { id: 'l', label: 'Path length l (cm)', value: '1' },
+        { id: 'dl', label: 'Uncertainty in l (± cm)', value: '0.01' }
+      ],
+      calc: function (v) { return TK.uncertainty(v); }
+    },
+    {
+      id: 'magnification', title: 'Microscope magnification & field of view', hint: 'Total magnification and what fits in the field — same model as the Microscope',
+      inputs: [
+        { id: 'objective', label: 'Objective lens', options: [{ v: '4', t: '4×' }, { v: '10', t: '10×' }, { v: '40', t: '40×' }, { v: '100', t: '100×' }], value: '40' },
+        { id: 'eyepiece', label: 'Eyepiece magnification (×, usually 10)', value: '10' },
+        { id: 'fieldNumber', label: 'Field number (mm, usually 18)', value: '18' }
+      ],
+      calc: function (v) { return TK.magnification(v); }
     }
   ];
 
   function err(msg) { return { result: msg, working: [], error: true }; }
 
+  // Text saved to the Notebook / a course for one calculation:
+  // title, result, every working line, and a reminder to check the
+  // formula against the lab manual. A calculator that supplies its
+  // own saveText (the graph, whose SVG cannot be saved as text)
+  // uses that instead.
+  function tkSaveText(tool, res) {
+    if (res.saveText) return res.saveText;
+    var lines = [tool.title + ' — ' + today(), '', res.result, ''];
+    (res.working || []).forEach(function (line) { lines.push('• ' + line); });
+    lines.push('', 'Calculated in the Labora Scientific Toolkit. Check the formula and assumptions above against your lab manual.');
+    return lines.join('\n');
+  }
+  function tkCourseOptionsHtml() {
+    try {
+      if (window.LaboraCourses && typeof window.LaboraCourses.courseOptionsHtml === 'function') return window.LaboraCourses.courseOptionsHtml('');
+    } catch (e) { /* fall through to the no-course option */ }
+    return '<option value="">— No course —</option>';
+  }
+  function tkSaveRow(tool, saveText) {
+    var row = document.createElement('div');
+    row.className = 'row'; row.style.marginTop = '10px';
+    var nb = document.createElement('button');
+    nb.type = 'button'; nb.className = 'btn'; nb.textContent = 'Save to Notebook';
+    nb.addEventListener('click', function () {
+      L.saveNote(tool.title + ' — ' + today(), saveText, '', { kind: 'calculation', tags: ['toolkit', tool.id] });
+    });
+    var sel = document.createElement('select');
+    sel.className = 'tk-course'; sel.setAttribute('aria-label', 'Course to save to');
+    sel.innerHTML = tkCourseOptionsHtml();
+    var cb = document.createElement('button');
+    cb.type = 'button'; cb.className = 'btn'; cb.textContent = 'Save to course';
+    cb.addEventListener('click', function () {
+      var courseId = sel.value;
+      if (!courseId) { L.toast('Pick a course first.'); return; }
+      if (!window.LaboraCourses || typeof window.LaboraCourses.addResult !== 'function' || typeof window.LaboraCourses.list !== 'function') {
+        L.toast('My Courses did not load — press Retry on the page banner.'); return;
+      }
+      var r = window.LaboraCourses.addResult(window.LaboraCourses.list(), courseId, { title: tool.title + ' — ' + today(), text: saveText });
+      if (!r) { L.toast('Could not save to that course — a title is required.'); return; }
+      if (typeof window.LaboraCourses.persist === 'function') window.LaboraCourses.persist();
+      L.toast('Calculation saved to that course.');
+    });
+    row.appendChild(nb); row.appendChild(sel); row.appendChild(cb);
+    return row;
+  }
+  // Open the Results Analyzer on one analysis type (used by the
+  // standard-curve link card and the graph's "full analysis" button).
+  // The Analyzer's own Type form is submitted so its kind actually
+  // changes; if that fails the user still lands on the Analyse page.
+  function openResultsAnalyzer(kind) {
+    try { if (L && L.show) L.show('analyse'); } catch (e) { /* fall through */ }
+    setTimeout(function () {
+      try {
+        var host = document.getElementById('results-analyzer');
+        if (host && host.scrollIntoView) host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        var form = document.getElementById('ra-kind-form');
+        if (form) {
+          var sel = form.querySelector('select[name="kind"]');
+          if (sel) sel.value = kind;
+          if (form.requestSubmit) form.requestSubmit();
+          else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        }
+      } catch (e) { /* landing on the Analyse page is enough */ }
+    }, 150);
+  }
+
   function renderToolkit() {
     var host = $('#toolkit');
     if (!host) return;
     host.innerHTML = '';
+    // Advanced calculators (hidden behind an expander in Beginner
+    // mode): Primer Tm, Serial dilution, RCF, Beer–Lambert, both
+    // enzyme-kinetics calculators, Sequence Statistics, Descriptive
+    // Statistics, Linear Regression, Quick Graph, Uncertainty,
+    // Magnification and the Standard Curve link. Everything else —
+    // Molarity, Dilution, DNA purity, ΔΔCt, Stoichiometry, Percent
+    // yield, Molecular Weight, Percentage Solutions, Unit Conversion,
+    // pH, GC Content and Reverse Complement — stays visible for
+    // everyone.
+    var ADVANCED = ['tm', 'serial', 'rcf', 'beer', 'enzyme-mm', 'enzyme-lb', 'seqstats', 'descstats', 'linreg', 'graph', 'uncertainty', 'magnification', 'stdcurve'];
     TOOLKIT.forEach(function (tool) {
       var card = document.createElement('div');
       card.id = 'tk-card-' + tool.id; // deep-link target (Lab Concepts, workflow recommendations)
       card.className = 'card';
-      // Advanced calculators (hidden behind an expander in Beginner mode):
-      // Primer Tm, Serial dilution, RCF, Beer–Lambert. Molarity, Dilution,
-      // DNA purity and ΔΔCt stay visible for everyone.
-      if (['tm', 'serial', 'rcf', 'beer'].indexOf(tool.id) !== -1) card.classList.add('tk-advanced');
+      if (ADVANCED.indexOf(tool.id) !== -1) card.classList.add('tk-advanced');
       card.style.marginBottom = '14px';
+      // Link card (standard curves): no calculator of its own — the
+      // Results Analyzer already covers it fully. Say so, and link.
+      if (tool.linkCard) {
+        card.innerHTML = '<h3>' + esc(tool.title) + '</h3><p class="muted">' + esc(tool.hint) + '</p>' +
+          '<p>' + esc(tool.body) + '</p>' +
+          '<div class="row"><button class="btn primary" type="button" data-open-ra>Open the Results Analyzer — Standard curve →</button></div>' +
+          '<div class="tk-out" style="margin-top:10px"></div>';
+        host.appendChild(card);
+        card.querySelector('[data-open-ra]').addEventListener('click', function () {
+          openResultsAnalyzer(tool.raKind || 'standard-curve');
+        });
+        card.querySelector('.tk-out').appendChild(tkSaveRow(tool,
+          tool.title + ' — ' + today() + '\n\n' + tool.body +
+          '\n\nStandard curves live in the Results Analyzer (Analyse page): fit a line to standards, read unknowns, flagged extrapolation, chart and printable summary.'));
+        return;
+      }
       var html = '<h3>' + esc(tool.title) + '</h3><p class="muted">' + esc(tool.hint) + '</p>';
       tool.inputs.forEach(function (inp) {
-        html += '<label for="tk-' + tool.id + '-' + inp.id + '">' + esc(inp.label) + '</label>' +
-          '<input type="' + (inp.text ? 'text' : 'number') + '" step="any" id="tk-' + tool.id + '-' + inp.id + '" value="' + esc(inp.value) + '">';
+        html += '<label for="tk-' + tool.id + '-' + inp.id + '">' + esc(inp.label) + '</label>';
+        if (inp.options) {
+          html += '<select id="tk-' + tool.id + '-' + inp.id + '">';
+          inp.options.forEach(function (opt) {
+            var v = typeof opt === 'string' ? opt : opt.v;
+            var t = typeof opt === 'string' ? opt : opt.t;
+            html += '<option value="' + esc(v) + '"' + (String(v) === String(inp.value) ? ' selected' : '') + '>' + esc(t) + '</option>';
+          });
+          html += '</select>';
+        } else if (inp.textarea) {
+          html += '<textarea rows="4" id="tk-' + tool.id + '-' + inp.id + '">' + esc(inp.value) + '</textarea>';
+        } else {
+          html += '<input type="' + (inp.text ? 'text' : 'number') + '" step="any" id="tk-' + tool.id + '-' + inp.id + '" value="' + esc(inp.value) + '">';
+        }
       });
       html += '<div class="row" style="margin-top:10px"><button class="btn" type="button" data-calc="' + tool.id + '">Calculate</button></div>' +
         '<div class="tk-out" style="margin-top:10px"></div>';
@@ -911,8 +1774,12 @@
         var bad = false;
         tool.inputs.forEach(function (inp) {
           var el = $('#tk-' + tool.id + '-' + inp.id, card);
-          vals[inp.id] = inp.text ? el.value : num(el.value, NaN);
-          if (!inp.text && !isFinite(vals[inp.id])) bad = true;
+          if (inp.options) vals[inp.id] = el.value;
+          else if (inp.text || inp.textarea) vals[inp.id] = el.value;
+          else {
+            vals[inp.id] = num(el.value, NaN);
+            if (!inp.optional && !isFinite(vals[inp.id])) bad = true;
+          }
         });
         if (bad) { out.innerHTML = '<p><strong>Enter a number in every field.</strong></p>'; return; }
         var res = tool.calc(vals);
@@ -923,16 +1790,32 @@
           h += '</ul>';
         }
         out.innerHTML = h;
+        if (res.html) {
+          var fig = document.createElement('div');
+          fig.innerHTML = res.html;
+          out.appendChild(fig);
+        }
+        if (res.raKind) {
+          var raBtn = document.createElement('button');
+          raBtn.type = 'button'; raBtn.className = 'btn'; raBtn.style.marginTop = '10px';
+          raBtn.textContent = 'Full analysis in the Results Analyzer →';
+          raBtn.addEventListener('click', function () { openResultsAnalyzer(res.raKind); });
+          out.appendChild(raBtn);
+        }
+        // Save buttons appear only for a successful calculation —
+        // an error message is never saved as a result.
+        if (!res.error) out.appendChild(tkSaveRow(tool, tkSaveText(tool, res)));
       });
     });
-    // "Advanced tools" expander (Beginner only — hidden by CSS in Expert,
-    // where all 8 calculators are visible at once).
+    // "Advanced tools" expander (Beginner only — hidden by CSS in
+    // Expert, where all calculators are visible at once).
+    var nAdv = $all('.tk-advanced', host).length;
     var advBtn = document.createElement('button');
     advBtn.type = 'button'; advBtn.className = 'btn tk-adv-toggle';
-    advBtn.textContent = 'Advanced tools — show 4 more calculators';
+    advBtn.textContent = 'Advanced tools — show ' + nAdv + ' more calculators';
     advBtn.addEventListener('click', function () {
       var on = document.body.classList.toggle('show-adv');
-      advBtn.textContent = on ? 'Advanced tools — hide 4 calculators' : 'Advanced tools — show 4 more calculators';
+      advBtn.textContent = on ? 'Advanced tools — hide ' + nAdv + ' calculators' : 'Advanced tools — show ' + nAdv + ' more calculators';
     });
     host.appendChild(advBtn);
   }
@@ -2090,8 +2973,15 @@
     openMolView: openMolView,
     // Results Analyzer: fill the R editor with generated code.
     setRCode: setRCode,
+    // Scientific Toolkit pure maths (Phase 3 part 5) — exposed for
+    // tests and for other modules that need a calculation.
+    toolkit: TK,
     molIds: function () { return MOL.map(function (m) { return m.id; }); },
     molViews: function () { return MOL_VIEWS.map(function (v) { return v.id; }); }
   };
+  // Node test export (same pattern as results.js): the pure Toolkit
+  // maths without the DOM. Guarded — `module` is undefined in the
+  // browser.
+  if (typeof module !== 'undefined' && module.exports) module.exports = TK;
 })();
 
